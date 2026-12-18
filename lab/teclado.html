@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<script>
+/* The mode lives in the address (?m=a|b|c) and is set before anything else, because the browser reads
+   the viewport line once, when the page loads. Switching mode reloads the page. */
+(function(){
+  var m=(new URLSearchParams(location.search).get('m')||'a').toLowerCase();
+  if('abc'.indexOf(m)<0||m.length!==1)m='a';
+  window.MODE=m;
+  var vp='width=device-width, initial-scale=1, viewport-fit=cover'+(m==='b'?', interactive-widget=resizes-content':'');
+  document.write('<meta name="viewport" content="'+vp+'">');
+  if(m==='c'&&'virtualKeyboard' in navigator)navigator.virtualKeyboard.overlaysContent=true;
+  document.documentElement.className='m-'+m;
+})();
+</script>
+<title>Lab · teclado</title>
+<style>
+:root{--bg:#121212;--card:#1d1d1d;--line:#2c2c2c;--text:#ececec;--muted:#9a9a9a;--accent:#f5c242;--ink:#121212;--kb:0px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding:16px 16px 120px}
+h1{font-size:20px;margin:4px 0 2px}
+.muted{color:var(--muted);font-size:13px}
+.modes{display:flex;gap:8px;margin:14px 0 6px}
+.modes a{flex:1;text-align:center;padding:10px 6px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);text-decoration:none;font-weight:700;font-size:14px}
+.modes a[aria-current="true"]{background:var(--accent);color:var(--ink);border-color:var(--accent)}
+.modes a small{display:block;font-weight:500;font-size:11px;opacity:.8}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.card h2{font-size:15px;margin:0 0 6px}
+button.go{border:0;border-radius:999px;background:var(--accent);color:var(--ink);font:inherit;font-weight:700;padding:10px 18px}
+#read{font:12px/1.6 ui-monospace,monospace;color:var(--muted);white-space:pre-wrap}
+#ed{min-height:220px;outline:none;padding:12px;border-radius:12px;border:1px solid var(--line);background:#161616;font-size:17px;line-height:1.6}
+#ed:focus{border-color:var(--accent)}
+#ed h3{font-size:20px;margin:.4em 0}
+.warn{color:#ffb4a8}
+
+/* --- the two things that must sit on the keyboard --- */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);opacity:0;transition:opacity .2s;z-index:20}
+.scrim.open{opacity:1}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--card);border-radius:22px 22px 0 0;padding:10px 18px 18px;transform:translateY(100%);transition:transform .24s cubic-bezier(.2,.8,.2,1)}
+.sheet.open{transform:none}
+.grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px}
+.sheet h3{margin:0 0 10px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.sheet input{width:100%;height:48px;font-size:16px;padding:0 14px;border-radius:12px;border:1px solid var(--accent);background:var(--bg);color:var(--text)}
+.acts{display:flex;justify-content:flex-end;gap:14px;margin-top:12px;align-items:center}
+.acts .link{background:none;border:0;color:var(--muted);font:inherit}
+
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:15;display:none;gap:6px;overflow-x:auto;padding:8px 10px;background:#1a1a1a;border-top:1px solid var(--line)}
+.bar.on{display:flex}
+.bar button{flex:none;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:8px 12px;font:inherit;font-size:14px;font-weight:600}
+
+/* B: the page itself shrinks above the keyboard, bottom:0 already is the top of the keyboard — nothing else to do.
+   C: the keyboard is drawn over the page and the browser hands its height to CSS. */
+.m-c .sheet,.m-c .bar{bottom:env(keyboard-inset-height,0px)}
+.m-c body{padding-bottom:calc(120px + env(keyboard-inset-height,0px))}
+/* A: JavaScript measures and moves them (what LexiFlow 2.36.1 does today) */
+.m-a .sheet,.m-a .bar{bottom:var(--kb)}
+</style>
+</head>
+<body>
+<h1>Lab · teclado</h1>
+<div class="muted">Probamos cómo quedan pegadas al teclado la hoja de nombre y la barra del editor. Cambia de modo arriba y repite las dos pruebas.</div>
+
+<div class="modes" id="modes"></div>
+<div class="muted" id="modeInfo"></div>
+
+<div class="card">
+  <h2>1 · Hoja de nombre</h2>
+  <div class="muted" style="margin-bottom:10px">Como "+ New → Folder" del Lexicon. Mira si la hoja sube limpia con el teclado o si da saltos.</div>
+  <button class="go" id="openSheet" type="button">Nueva carpeta</button>
+</div>
+
+<div class="card">
+  <h2>2 · Barra del editor</h2>
+  <div class="muted" style="margin-bottom:10px">Toca el texto para escribir. La barra debe quedar pegada encima del teclado, como en UpNote. Escribe hasta el final y mira si el cursor queda tapado.</div>
+  <div id="ed" contenteditable="true"><h3>Lesson 4 · Phrasal verbs</h3><p>To <b>come up with</b> means to think of an idea or a plan.</p><p>She came up with a better way to learn new words: she keeps the ones she finds while reading.</p><p>To <b>look up</b> a word is to search for it in a dictionary.</p><p>Escribe aquí abajo para probar…</p></div>
+</div>
+
+<div class="card">
+  <h2>Medidas en vivo</h2>
+  <div id="read"></div>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetHead">
+  <div class="grab"></div>
+  <h3 id="sheetHead">New folder</h3>
+  <input id="name" type="text" placeholder="Name" autocomplete="off" enterkeyhint="done">
+  <div class="acts"><button class="link" id="cancel" type="button">Cancel</button><button class="go" id="save" type="button">Save</button></div>
+</div>
+
+<div class="bar" id="bar" role="toolbar" aria-label="Formato">
+  <button type="button" data-b="h3">Título</button><button type="button" data-b="h4">Subtítulo</button><button type="button" data-b="h5">Lección</button><button type="button" data-b="p">Normal</button><button type="button" data-b="in">→</button><button type="button" data-b="out">←</button>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const M=window.MODE, hasVK='virtualKeyboard' in navigator;
+const NAMES={a:['A','JS persigue'],b:['B','resizes-content'],c:['C','VirtualKeyboard']};
+for(const k of 'abc'){const a=document.createElement('a');a.href='?m='+k;a.setAttribute('aria-current',String(k===M));a.innerHTML=NAMES[k][0]+'<small>'+NAMES[k][1]+'</small>';$('modes').appendChild(a)}
+$('modeInfo').innerHTML={
+  a:'Modo A: lo de hoy. La página no cambia y JavaScript sube la hoja y la barra cuando el navegador avisa del teclado.',
+  b:'Modo B: una línea en el HTML. El navegador achica la página encima del teclado y lo pegado abajo sube solo.',
+  c:hasVK?'Modo C: el teclado se dibuja encima y el navegador le pasa su altura a CSS. Sin JavaScript para ubicarlo.':'<span class="warn">Modo C: este navegador no tiene la API VirtualKeyboard, así que aquí no aplica.</span>'
+}[M];
+
+/* A only: chase the keyboard with visualViewport */
+function lift(){
+  const vv=window.visualViewport;if(!vv)return;
+  document.documentElement.style.setProperty('--kb',Math.max(0,Math.round(innerHeight-vv.height-vv.offsetTop))+'px');
+}
+if(M==='a'&&window.visualViewport){visualViewport.addEventListener('resize',lift);visualViewport.addEventListener('scroll',lift)}
+
+/* the sheet: focus inside the same tap, so the keyboard and the sheet start together */
+let open=false;
+function openSheet(){
+  open=true;$('scrim').hidden=false;$('sheet').hidden=false;$('name').value='';
+  $('name').focus({preventScroll:true});
+  requestAnimationFrame(()=>{$('scrim').classList.add('open');$('sheet').classList.add('open')});
+}
+function closeSheet(){
+  if(!open)return;open=false;$('name').blur();
+  $('scrim').classList.remove('open');$('sheet').classList.remove('open');
+  setTimeout(()=>{if(!open){$('scrim').hidden=true;$('sheet').hidden=true}},240);
+}
+$('openSheet').addEventListener('click',openSheet);
+$('cancel').addEventListener('click',closeSheet);
+$('save').addEventListener('click',closeSheet);
+$('scrim').addEventListener('click',closeSheet);
+$('name').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();closeSheet()}});
+
+/* the toolbar shows while writing; its buttons must not steal the focus or the keyboard drops */
+$('ed').addEventListener('focus',()=>$('bar').classList.add('on'));
+$('ed').addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement!==$('ed'))$('bar').classList.remove('on')},150));
+$('bar').addEventListener('pointerdown',e=>e.preventDefault());
+$('bar').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const k=b.dataset.b;
+  if(k==='in'||k==='out')document.execCommand(k==='in'?'indent':'outdent');
+  else document.execCommand('formatBlock',false,k);
+});
+/* C: keep the caret out from under the keyboard ourselves, since the page no longer shrinks */
+function keepCaret(){
+  if(M!=='c'||!hasVK)return;const s=getSelection();if(!s.rangeCount)return;
+  const r=s.getRangeAt(0).getBoundingClientRect(),kb=navigator.virtualKeyboard.boundingRect.height,limit=innerHeight-kb-60;
+  if(r.bottom>limit)window.scrollBy(0,r.bottom-limit);
+}
+document.addEventListener('selectionchange',()=>requestAnimationFrame(keepCaret));
+if(M==='c'&&hasVK)navigator.virtualKeyboard.addEventListener('geometrychange',()=>{keepCaret();read()});
+
+function read(){
+  const vv=window.visualViewport;
+  $('read').textContent=[
+    'modo            '+M.toUpperCase(),
+    'innerHeight     '+innerHeight,
+    'visual height   '+(vv?Math.round(vv.height):'—'),
+    'visual offset   '+(vv?Math.round(vv.offsetTop):'—'),
+    'VirtualKeyboard '+(hasVK?'sí · teclado '+Math.round(navigator.virtualKeyboard.boundingRect.height)+'px':'no'),
+    'navegador       '+navigator.userAgent.replace(/^.*?\) /,'').slice(0,60)
+  ].join('\n');
+}
+read();addEventListener('resize',read);if(window.visualViewport)visualViewport.addEventListener('resize',read);
+</script>
+</body>
+</html>
