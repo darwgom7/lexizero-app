@@ -384,6 +384,21 @@ button.nbsrc{color:var(--accent);font-weight:600;display:flex;gap:4px;max-width:
 .nbside{display:flex;flex-direction:column;gap:8px}
 .nbedit{border-color:transparent;background:none;color:var(--muted)}
 .shelf{display:flex;flex-direction:column;gap:12px}
+/* the Lexicon: folders and notes, one row each */
+.lxrow{display:flex;align-items:center;gap:12px;width:100%;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;text-align:left;color:var(--text);font:inherit;cursor:pointer}
+.lxrow>svg{flex:none;color:var(--muted)}
+.lxrow .lxtx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.lxname{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lxmeta{font-size:12px;color:var(--muted)}
+.lxrow .lxpin{color:var(--accent)}
+.lxhead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.lxitem{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;border:0;border-radius:12px;background:var(--bg);padding:0 16px;text-align:left;font:inherit;font-weight:600;color:var(--text)}
+.lxitem.danger{color:#e5484d}
+.lxitem[aria-current="true"]::after{content:'✓';color:var(--accent);font-weight:700}
+.lxitem.sub::after{content:'›';color:var(--muted);font-size:20px}
+.lxsep{height:1px;background:var(--line);margin:4px 0}
+.lxin{width:100%;box-sizing:border-box;height:48px;font-size:16px;padding:0 14px;border-radius:12px;border:1px solid var(--accent);background:var(--bg);color:var(--text)}
+.lxacts{display:flex;justify-content:flex-end;gap:10px}
 .shead{display:flex;align-items:baseline;justify-content:space-between}
 .shead h2{margin:0;font-size:17px;font-weight:700}
 .shead .cnt{font-weight:500;color:var(--muted);font-size:14px}
@@ -737,6 +752,14 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
   </div>
 </div>
 <div class="vtip" id="vTip" role="status" hidden></div>
+<div class="scrim" id="lxScrim" hidden></div>
+<div class="sheet" id="lxSheet" role="dialog" aria-modal="true" aria-labelledby="lxHead" hidden>
+  <div class="in" style="gap:12px">
+    <div class="grab"></div>
+    <h3 id="lxHead"></h3>
+    <div class="stack" id="lxBody" style="gap:8px"></div>
+  </div>
+</div>
 <div class="scrim" id="addScrim" hidden></div>
 <div class="sheet" id="addSheet" role="dialog" aria-modal="true" aria-labelledby="addHead" hidden>
   <div class="in">
@@ -784,7 +807,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.35.0';
+const VERSION='2.36.0';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1244,13 +1267,15 @@ function renderHome(){
     const b=el('button','primary','Open Settings');b.type='button';b.style.alignSelf='flex-start';b.addEventListener('click',openSettings);
     c.appendChild(b);h.appendChild(c);
   }
-  const nVoc=nbKeys().length;
-  if(docs.length||nVoc){
-    const sw=el('div','hseg');sw.setAttribute('role','group');sw.setAttribute('aria-label','Library or Notebook');
-    [['library','Library'],['notebook','Notebook'+(nVoc?' · '+nVoc:'')]].forEach(([k,l])=>{const b=el('button',null,l);b.type='button';b.setAttribute('aria-pressed',String(homeTab()===k));
-      b.addEventListener('click',()=>{if(homeTab()===k)return;settings.homeTab=k;saveSettings();renderHome();window.scrollTo(0,0)});sw.appendChild(b)});
+  const nVoc=nbKeys().length,nLex=LEX.notes.length;
+  {
+    /* three halves of the same home, always in sight: the Lexicon is a way in too, even before the first reading */
+    const sw=el('div','hseg');sw.setAttribute('role','group');sw.setAttribute('aria-label','Library, Notebook or Lexicon');
+    [['library','Library'],['notebook','Notebook'+(nVoc?' · '+nVoc:'')],['lexicon','Lexicon'+(nLex?' · '+nLex:'')]].forEach(([k,l])=>{const b=el('button',null,l);b.type='button';b.setAttribute('aria-pressed',String(homeTab()===k));
+      b.addEventListener('click',()=>{if(homeTab()===k)return;settings.homeTab=k;saveSettings();LXV.folder=undefined;LXV.note=null;renderHome();window.scrollTo(0,0)});sw.appendChild(b)});
     h.appendChild(sw);
     if(homeTab()==='notebook'){renderNotebook(h);return}
+    if(homeTab()==='lexicon'){renderLexicon(h);return}
   }
   const fab=el('button','fab','+ New reading');fab.type='button';fab.addEventListener('click',()=>openAdd());
   if(!docs.length){
@@ -1276,7 +1301,7 @@ function renderHome(){
     if(loose.length)h.appendChild(shelf('Other readings',loose,''));
   }else h.appendChild(shelf('Your library',docs,null));
 }
-const homeTab=()=>settings.homeTab==='notebook'?'notebook':'library';
+const homeTab=()=>settings.homeTab==='notebook'||settings.homeTab==='lexicon'?settings.homeTab:'library';
 /* ---------- the Notebook ---------- */
 /* Where a saved item shows up is never stored: it is looked up in the readings each time, like the bands on the page,
    so deleting a reading can't leave a broken link behind. */
@@ -1380,6 +1405,142 @@ function openAtVocab(id,k){
     let si=g.sents.findIndex(x=>m.index<x.e);if(si<0)si=0;
     g.el.scrollIntoView({block:'center'});goSent({i,si});return}
 }
+/* ---------- the Lexicon ---------- */
+/* What you study from outside your readings (a Busuu course, a Simpler lesson), kept apart from the Library:
+   folders, notes inside them or loose, and pins for "this is where I am". 2.36.0 holds the structure; a note's
+   content comes with the editor. Kept under its own key, so the Library and the Notebook are never touched. */
+const LEX=Object.assign({folders:[],notes:[]},load('lexiflow.lexicon',{})||{});
+const saveLex=()=>save('lexiflow.lexicon',LEX);
+const lxId=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const LXV={folder:undefined,note:null}; /* folder: undefined = the Lexicon's front, an id = that folder; note: the open note's id */
+const lxFolder=id=>LEX.folders.find(f=>f.id===id)||null;
+const lxNote=id=>LEX.notes.find(n=>n.id===id)||null;
+const lxNotesIn=id=>LEX.notes.filter(n=>(n.folder||null)===id).sort((a,b)=>b.at-a.at);
+/* a folder is as recent as the latest of itself and its notes */
+const lxFolderAt=f=>Math.max(f.at,...lxNotesIn(f.id).map(n=>n.at));
+const LXI={
+  folder:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  note:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>',
+  pin:'<svg class="lxpin" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-label="Pinned"><path d="M15 3l6 6-3 1-4 4 1 5-2 1-4-4-5 5-1-1 5-5-4-4 1-2 5 1 4-4z"/></svg>',
+  more:'<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  chev:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>'
+};
+function lxRow(icon,name,meta,onOpen,extra){
+  const b=el('button','lxrow');b.type='button';b.insertAdjacentHTML('beforeend',icon);
+  const tx=el('span','lxtx');tx.append(el('span','lxname',name));if(meta)tx.append(el('span','lxmeta',meta));b.appendChild(tx);
+  if(extra)b.insertAdjacentHTML('beforeend',extra);
+  b.insertAdjacentHTML('beforeend',LXI.chev);b.addEventListener('click',onOpen);return b;
+}
+function lxNoteRow(n,showFolder){
+  const f=n.folder&&lxFolder(n.folder);
+  return lxRow(LXI.note,n.title,showFolder?(f?f.name:'Loose note'):'',()=>{LXV.note=n.id;renderHome();window.scrollTo(0,0)},n.pin?LXI.pin:'');
+}
+function lxMoreBtn(label,onClick){const b=el('button','iconbtn');b.type='button';b.setAttribute('aria-label',label);b.title=label;b.innerHTML=LXI.more;b.addEventListener('click',onClick);return b}
+function renderLexicon(h){
+  if(LXV.note&&!lxNote(LXV.note))LXV.note=null;
+  if(LXV.folder!==undefined&&!lxFolder(LXV.folder))LXV.folder=undefined;
+  if(LXV.note){renderLexNote(h);return}
+  if(LXV.folder!==undefined){renderLexFolder(h);return}
+  const fab=el('button','fab','+ New');fab.type='button';fab.addEventListener('click',()=>lxAsk('New',[
+    {label:'Folder',run:()=>lxName('New folder','',name=>{LEX.folders.push({id:lxId('f'),name,at:Date.now()});saveLex();renderHome()})},
+    {label:'Note',run:()=>lxNewNote(null)}]));
+  h.appendChild(fab);
+  if(!LEX.folders.length&&!LEX.notes.length){
+    h.appendChild(el('h1',null,'Your Lexicon is empty.'));
+    h.appendChild(el('p','muted','Make folders and notes for what you study outside your readings: a course, a lesson, a list. "+ New" starts one.'));
+    return;
+  }
+  const st=el('div','stack');st.style.gap='10px';st.style.paddingBottom='84px'; /* room so "+ New" never covers the last row */
+  /* pinned: "this is where I am"; the latest pin leads */
+  const pins=LEX.notes.filter(n=>n.pin).sort((a,b)=>b.pin-a.pin);
+  if(pins.length){st.appendChild(el('h2','label','Pinned'));pins.forEach(n=>st.appendChild(lxNoteRow(n,true)))}
+  const fs=LEX.folders.slice().sort((a,b)=>lxFolderAt(b)-lxFolderAt(a));
+  if(fs.length){st.appendChild(el('h2','label','Folders'));fs.forEach(f=>{const c=lxNotesIn(f.id).length;
+    st.appendChild(lxRow(LXI.folder,f.name,c+(c===1?' note':' notes'),()=>{LXV.folder=f.id;renderHome();window.scrollTo(0,0)}))})}
+  /* a pinned loose note shows once, up in Pinned (inside a folder it is always listed) */
+  const loose=lxNotesIn(null).filter(n=>!n.pin);
+  if(loose.length){st.appendChild(el('h2','label','Loose notes'));loose.forEach(n=>st.appendChild(lxNoteRow(n,false)))}
+  h.appendChild(st);
+}
+function renderLexFolder(h){
+  const f=lxFolder(LXV.folder),list=lxNotesIn(f.id);
+  const top=el('div','lxhead');
+  const back=el('button','linkbtn','‹ Lexicon');back.type='button';back.addEventListener('click',()=>{LXV.folder=undefined;renderHome()});
+  top.append(back,lxMoreBtn('Folder options',()=>lxAsk(f.name,[
+    {label:'Rename',run:()=>lxName('Rename folder',f.name,name=>{f.name=name;f.at=Date.now();saveLex();renderHome()})},
+    {label:'Delete folder',danger:true,run:()=>{
+      const n=list.length;
+      lxAsk('Delete "'+f.name+'"?',[{label:n?'Delete · '+(n===1?'its note stays as a loose note':'its '+n+' notes stay as loose notes'):'Delete folder',danger:true,run:()=>{
+        /* its notes are never lost: they become loose notes */
+        LEX.notes.forEach(x=>{if(x.folder===f.id)x.folder=null});LEX.folders=LEX.folders.filter(x=>x!==f);saveLex();LXV.folder=undefined;renderHome()}},
+        {label:'Cancel',run:()=>{}}]);
+    }}])));
+  h.appendChild(top);
+  const hd=el('div','stack');hd.style.gap='4px';hd.append(el('h1',null,f.name),el('p','muted small',list.length+(list.length===1?' note':' notes')));h.appendChild(hd);
+  const fab=el('button','fab','+ Note');fab.type='button';fab.addEventListener('click',()=>lxNewNote(f.id));h.appendChild(fab);
+  const st=el('div','stack');st.style.gap='10px';st.style.paddingBottom='84px';
+  if(!list.length)st.appendChild(el('p','muted','No notes here yet. "+ Note" adds one.'));
+  list.forEach(n=>st.appendChild(lxNoteRow(n,false)));h.appendChild(st);
+}
+function renderLexNote(h){
+  const n=lxNote(LXV.note),f=n.folder&&lxFolder(n.folder);
+  const top=el('div','lxhead');
+  const back=el('button','linkbtn','‹ '+(f?f.name:'Lexicon'));back.type='button';back.addEventListener('click',()=>{LXV.note=null;LXV.folder=f?f.id:undefined;renderHome()});
+  top.append(back,lxMoreBtn('Note options',()=>lxNoteMenu(n)));h.appendChild(top);
+  const hd=el('div','stack');hd.style.gap='4px';
+  hd.appendChild(el('h1',null,n.title));
+  hd.appendChild(el('p','muted small',(f?f.name:'Loose note')+(n.pin?' · Pinned':'')));
+  h.appendChild(hd);
+  h.appendChild(el('p','muted','The editor comes in the next version. For now a note keeps its title and its place.'));
+}
+function lxNoteMenu(n){
+  lxAsk(n.title,[
+    {label:n.pin?'Unpin':'Pin',run:()=>{n.pin=n.pin?0:Date.now();saveLex();renderHome()}},
+    {label:'Rename',run:()=>lxName('Rename note',n.title,t=>{n.title=t;n.at=Date.now();saveLex();renderHome()})},
+    {label:'Move to',sub:true,run:()=>lxAsk('Move "'+n.title+'" to',
+      [{label:'No folder · loose note',cur:!n.folder,run:()=>lxMove(n,null)}].concat(LEX.folders.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(f=>({label:f.name,cur:n.folder===f.id,run:()=>lxMove(n,f.id)}))))},
+    {label:'Delete note',danger:true,run:()=>lxAsk('Delete "'+n.title+'"?',[{label:'Delete note',danger:true,run:()=>{
+      LEX.notes=LEX.notes.filter(x=>x!==n);saveLex();LXV.note=null;renderHome()}},{label:'Cancel',run:()=>{}}])}
+  ]);
+}
+function lxMove(n,id){if((n.folder||null)===id)return;n.folder=id;n.at=Date.now();saveLex();renderHome()}
+function lxNewNote(folder){
+  lxName('New note','',title=>{const n={id:lxId('n'),title,folder,pin:0,at:Date.now()};LEX.notes.push(n);saveLex();LXV.note=n.id;renderHome();window.scrollTo(0,0)});
+}
+/* one sheet for every choice and every name in the Lexicon */
+const LX={open:false};
+function lxOpen(title){
+  $('lxHead').textContent=title;$('lxBody').textContent='';
+  if(!LX.open){LX.open=true;$('lxScrim').hidden=false;$('lxSheet').hidden=false;
+    requestAnimationFrame(()=>{$('lxScrim').classList.add('open');$('lxSheet').classList.add('open')})}
+}
+function lxClose(now){
+  if(!LX.open)return;LX.open=false;$('lxIn')&&$('lxIn').blur();
+  $('lxScrim').classList.remove('open');$('lxSheet').classList.remove('open');
+  const done=()=>{if(!LX.open){$('lxScrim').hidden=true;$('lxSheet').hidden=true}};
+  if(now||reduced)done();else setTimeout(done,240);
+}
+function lxAsk(title,items){
+  lxOpen(title);
+  items.forEach(it=>{
+    /* a line before what can't be undone, like the menus people already know */
+    if(it.danger&&items.length>2)$('lxBody').appendChild(el('div','lxsep'));
+    const b=el('button','lxitem'+(it.danger?' danger':'')+(it.sub?' sub':''),it.label);b.type='button';if(it.cur)b.setAttribute('aria-current','true');
+    /* the sheet closes first; a choice that asks again reopens it with the next question */
+    b.addEventListener('click',()=>{LX.open=false;$('lxScrim').classList.remove('open');$('lxSheet').classList.remove('open');$('lxScrim').hidden=true;$('lxSheet').hidden=true;it.run()});
+    $('lxBody').appendChild(b)});
+}
+function lxName(title,value,done){
+  lxOpen(title);
+  const i=el('input','lxin');i.id='lxIn';i.type='text';i.maxLength=80;i.value=value;i.autocomplete='off';i.setAttribute('enterkeyhint','done');i.placeholder='Name';i.setAttribute('aria-label','Name');
+  const acts=el('div','lxacts'),cancel=el('button','linkbtn','Cancel'),ok=el('button','primary','Save');cancel.type=ok.type='button';
+  const save=()=>{const v=i.value.replace(/\s+/g,' ').trim();if(!v){i.focus();return}lxClose(true);done(v)};
+  ok.addEventListener('click',save);cancel.addEventListener('click',()=>lxClose());
+  i.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();save()}});
+  acts.append(cancel,ok);$('lxBody').append(i,acts);
+  setTimeout(()=>{try{i.focus({preventScroll:true});i.select()}catch(e){}},60);
+}
+$('lxScrim').addEventListener('click',()=>lxClose());
 let editingId=null;
 const findDoc=id=>docs.find(x=>x.id===id)||null;
 function fillCols(){const l=$('colList');l.textContent='';collections().forEach(c=>{const o=document.createElement('option');o.value=c.name;l.appendChild(o)})}
@@ -3473,10 +3634,13 @@ function goBack(){
   if(view==='editor')return leaveEditor()||true;
   if(view==='settings'){renderHome();show('home');return true}
   if(view==='home'&&homeCol!==undefined){homeCol=undefined;renderHome();window.scrollTo(0,0);return true}
-  if(view==='home'&&homeTab()==='notebook'){settings.homeTab='library';saveSettings();renderHome();window.scrollTo(0,0);return true}
+  if(LX.open){lxClose();return true}
+  if(view==='home'&&homeTab()==='lexicon'&&LXV.note){LXV.note=null;renderHome();window.scrollTo(0,0);return true}
+  if(view==='home'&&homeTab()==='lexicon'&&LXV.folder!==undefined){LXV.folder=undefined;renderHome();window.scrollTo(0,0);return true}
+  if(view==='home'&&homeTab()!=='library'){settings.homeTab='library';saveSettings();renderHome();window.scrollTo(0,0);return true}
   return false;
 }
-const atRoot=()=>view==='home'&&homeTab()==='library'&&homeCol===undefined&&!TX.open&&!RP.open&&!ADD.open&&$('sheet').hidden&&!fanOpen();
+const atRoot=()=>view==='home'&&homeTab()==='library'&&homeCol===undefined&&!LX.open&&!TX.open&&!RP.open&&!ADD.open&&$('sheet').hidden&&!fanOpen();
 const BK={armed:false,skip:false};
 function backSync(){
   if(!atRoot()){if(!BK.armed){history.pushState({lexiBack:1},'');BK.armed=true}}
