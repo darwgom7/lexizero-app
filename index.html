@@ -399,6 +399,9 @@ button.nbsrc{color:var(--accent);font-weight:600;display:flex;gap:4px;max-width:
 .lxsep{height:1px;background:var(--line);margin:4px 0}
 .lxin{width:100%;box-sizing:border-box;height:48px;font-size:16px;padding:0 14px;border-radius:12px;border:1px solid var(--accent);background:var(--bg);color:var(--text)}
 .lxacts{display:flex;justify-content:flex-end;gap:10px}
+/* until the editor arrives, the Lexicon's words don't open the phone's own selection menu */
+#home.lxv .lxname,#home.lxv .lxmeta,#home.lxv h1,#home.lxv p{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#lxSheet{transition:transform .24s cubic-bezier(.2,.8,.2,1),bottom .12s ease}
 .shead{display:flex;align-items:baseline;justify-content:space-between}
 .shead h2{margin:0;font-size:17px;font-weight:700}
 .shead .cnt{font-weight:500;color:var(--muted);font-size:14px}
@@ -807,7 +810,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.36.0';
+const VERSION='2.36.1';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1259,7 +1262,7 @@ function renderCollection(h){
 }
 
 function renderHome(){
-  const h=$('home');h.textContent='';
+  const h=$('home');h.textContent='';h.classList.toggle('lxv',homeTab()==='lexicon');
   if(!hasKey()){
     const c=el('div','card col');
     c.appendChild(el('div','title','Connect the voice'));
@@ -1514,8 +1517,14 @@ function lxOpen(title){
   if(!LX.open){LX.open=true;$('lxScrim').hidden=false;$('lxSheet').hidden=false;
     requestAnimationFrame(()=>{$('lxScrim').classList.add('open');$('lxSheet').classList.add('open')})}
 }
+/* the phone's keyboard covers whatever sits at the bottom of the screen: the sheet rides just above it */
+function lxLift(){
+  const vv=window.visualViewport,sh=$('lxSheet');if(!vv||!sh)return;
+  sh.style.bottom=LX.open?Math.max(0,Math.round(innerHeight-vv.height-vv.offsetTop))+'px':'0px';
+}
+if(window.visualViewport){visualViewport.addEventListener('resize',lxLift);visualViewport.addEventListener('scroll',lxLift)}
 function lxClose(now){
-  if(!LX.open)return;LX.open=false;$('lxIn')&&$('lxIn').blur();
+  if(!LX.open)return;LX.open=false;$('lxIn')&&$('lxIn').blur();lxLift();
   $('lxScrim').classList.remove('open');$('lxSheet').classList.remove('open');
   const done=()=>{if(!LX.open){$('lxScrim').hidden=true;$('lxSheet').hidden=true}};
   if(now||reduced)done();else setTimeout(done,240);
