@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>LexiFlow</title>
 <meta name="description" content="Read English with a natural voice and word-by-word highlighting.">
 <meta name="theme-color" content="#111111">
@@ -401,7 +401,9 @@ button.nbsrc{color:var(--accent);font-weight:600;display:flex;gap:4px;max-width:
 .lxacts{display:flex;justify-content:flex-end;gap:10px}
 /* until the editor arrives, the Lexicon's words don't open the phone's own selection menu */
 #home.lxv .lxname,#home.lxv .lxmeta,#home.lxv h1,#home.lxv p{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-#lxSheet{transition:transform .24s cubic-bezier(.2,.8,.2,1),bottom .12s ease}
+/* asking for a name, the sheet fades in where it will stay: only the keyboard moves, so the two never race */
+#lxSheet.fade{transform:none;opacity:0;transition:opacity .16s ease}
+#lxSheet.fade.open{opacity:1}
 .shead{display:flex;align-items:baseline;justify-content:space-between}
 .shead h2{margin:0;font-size:17px;font-weight:700}
 .shead .cnt{font-weight:500;color:var(--muted);font-size:14px}
@@ -810,7 +812,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.36.1';
+const VERSION='2.36.2';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1512,19 +1514,15 @@ function lxNewNote(folder){
 }
 /* one sheet for every choice and every name in the Lexicon */
 const LX={open:false};
-function lxOpen(title){
-  $('lxHead').textContent=title;$('lxBody').textContent='';
+/* the page itself shrinks above the phone's keyboard (interactive-widget=resizes-content), so a sheet at
+   bottom:0 already sits on the keyboard: nothing to measure or chase */
+function lxOpen(title,fade){
+  $('lxHead').textContent=title;$('lxBody').textContent='';$('lxSheet').classList.toggle('fade',!!fade);
   if(!LX.open){LX.open=true;$('lxScrim').hidden=false;$('lxSheet').hidden=false;
     requestAnimationFrame(()=>{$('lxScrim').classList.add('open');$('lxSheet').classList.add('open')})}
 }
-/* the phone's keyboard covers whatever sits at the bottom of the screen: the sheet rides just above it */
-function lxLift(){
-  const vv=window.visualViewport,sh=$('lxSheet');if(!vv||!sh)return;
-  sh.style.bottom=LX.open?Math.max(0,Math.round(innerHeight-vv.height-vv.offsetTop))+'px':'0px';
-}
-if(window.visualViewport){visualViewport.addEventListener('resize',lxLift);visualViewport.addEventListener('scroll',lxLift)}
 function lxClose(now){
-  if(!LX.open)return;LX.open=false;$('lxIn')&&$('lxIn').blur();lxLift();
+  if(!LX.open)return;LX.open=false;$('lxIn')&&$('lxIn').blur();
   $('lxScrim').classList.remove('open');$('lxSheet').classList.remove('open');
   const done=()=>{if(!LX.open){$('lxScrim').hidden=true;$('lxSheet').hidden=true}};
   if(now||reduced)done();else setTimeout(done,240);
@@ -1540,14 +1538,15 @@ function lxAsk(title,items){
     $('lxBody').appendChild(b)});
 }
 function lxName(title,value,done){
-  lxOpen(title);
+  lxOpen(title,true);
   const i=el('input','lxin');i.id='lxIn';i.type='text';i.maxLength=80;i.value=value;i.autocomplete='off';i.setAttribute('enterkeyhint','done');i.placeholder='Name';i.setAttribute('aria-label','Name');
   const acts=el('div','lxacts'),cancel=el('button','linkbtn','Cancel'),ok=el('button','primary','Save');cancel.type=ok.type='button';
   const save=()=>{const v=i.value.replace(/\s+/g,' ').trim();if(!v){i.focus();return}lxClose(true);done(v)};
   ok.addEventListener('click',save);cancel.addEventListener('click',()=>lxClose());
   i.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();save()}});
   acts.append(cancel,ok);$('lxBody').append(i,acts);
-  setTimeout(()=>{try{i.focus({preventScroll:true});i.select()}catch(e){}},60);
+  /* focused inside the same tap, so the keyboard and the sheet start together */
+  try{i.focus({preventScroll:true});i.select()}catch(e){}
 }
 $('lxScrim').addEventListener('click',()=>lxClose());
 let editingId=null;
