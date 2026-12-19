@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="google" content="notranslate">
+<title>Lab · editor</title>
+<style>
+:root{--bg:#121212;--card:#1d1d1d;--line:#2c2c2c;--text:#ececec;--muted:#9a9a9a;--accent:#f5c242;--ink:#121212;--bar:52px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:14px 16px 6px}
+header h1{font-size:18px;margin:0}
+header p{margin:4px 0 0;color:var(--muted);font-size:13px}
+.tools{display:flex;gap:14px;padding:6px 16px 0}
+.tools button{background:none;border:0;color:var(--muted);font:inherit;font-size:13px;padding:6px 0;text-decoration:underline;text-underline-offset:3px}
+
+/* the note: same reading feel as LexiFlow */
+#ed{padding:8px 18px calc(var(--bar) + 40px)}
+.ProseMirror{outline:none;min-height:60vh;font:18px/1.65 Georgia,"Iowan Old Style","Times New Roman",serif;color:var(--text);white-space:pre-wrap;word-wrap:break-word;caret-color:var(--accent)}
+.ProseMirror p{margin:0 0 .7em}
+.ProseMirror h1{font:700 26px/1.25 system-ui,sans-serif;margin:.6em 0 .4em}
+.ProseMirror h2{font:700 21px/1.3 system-ui,sans-serif;margin:.8em 0 .35em}
+.ProseMirror h3{font:700 17px/1.35 system-ui,sans-serif;margin:.8em 0 .3em;color:var(--accent);letter-spacing:.01em}
+.ProseMirror ul,.ProseMirror ol{margin:0 0 .7em;padding-left:1.3em}
+.ProseMirror li p{margin:0 0 .25em}
+.ProseMirror blockquote{margin:0 0 .7em;padding-left:12px;border-left:3px solid var(--line);color:var(--muted)}
+.ProseMirror .ph{position:relative}
+.ProseMirror p.empty-doc::before{content:'Start writing…';color:#5c5c5c;position:absolute;pointer-events:none}
+
+/* the bar: shown while writing, sitting on the keyboard (the page shrinks above it: interactive-widget=resizes-content) */
+.bar{position:fixed;left:0;right:0;bottom:0;height:var(--bar);z-index:10;display:none;align-items:center;gap:6px;overflow-x:auto;padding:0 10px;background:#1a1a1a;border-top:1px solid var(--line);scrollbar-width:none}
+.bar::-webkit-scrollbar{display:none}
+.bar.on{display:flex}
+.bar button{flex:none;height:36px;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:0 12px;font:600 14px system-ui,sans-serif}
+.bar button[aria-pressed="true"]{background:var(--accent);color:var(--ink);border-color:var(--accent)}
+.bar button:disabled{opacity:.35}
+.bar .sep{flex:none;width:1px;height:22px;background:var(--line);margin:0 2px}
+
+/* every button fits a phone's width: the words share it, the arrows keep a fixed size */
+.bar{gap:5px;padding:0 8px}
+.bar button{flex:1 1 auto;min-width:0;padding:0 6px;font-size:13.5px}
+.bar button[data-k="in"],.bar button[data-k="out"]{flex:none;width:38px;padding:0}
+#mdBox{margin:0 16px 24px;display:none}
+#mdBox.on{display:block}
+#mdBox pre{background:#0c0c0c;border:1px solid var(--line);border-radius:12px;padding:12px;font:12px/1.55 ui-monospace,monospace;color:#cfcfcf;white-space:pre-wrap;margin:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Lab · editor</h1>
+  <p>A Lexicon note with ProseMirror. Tap the text to write: the bar should sit right on the keyboard. It keeps what you write between visits.</p>
+</header>
+<div class="tools">
+  <button type="button" id="showMd">Show Markdown</button>
+  <button type="button" id="reset">Start over</button>
+</div>
+<div id="mdBox"><pre id="md"></pre></div>
+<div id="ed"></div>
+
+<div class="bar" id="bar" role="toolbar" aria-label="Format">
+  <button type="button" data-k="h1">Title</button>
+  <button type="button" data-k="h2">Subtitle</button>
+  <button type="button" data-k="h3">Lesson</button>
+  <button type="button" data-k="p">Normal</button>
+  <span class="sep"></span>
+  <button type="button" data-k="in" aria-label="Indent">→</button>
+  <button type="button" data-k="out" aria-label="Outdent">←</button>
+</div>
+
+<script src="pm.js"></script>
+<script>
+const {EditorState,Plugin}=PM.state,{EditorView,Decoration,DecorationSet}=PM.view;
+const {schema,defaultMarkdownParser:parser,defaultMarkdownSerializer:base,MarkdownSerializer}=PM.markdown;
+/* Markdown as people write it: "- " bullets, and lists kept tight (no blank line between items) */
+const ser=new MarkdownSerializer(Object.assign({},base.nodes,{
+  bullet_list(st,node){st.renderList(node,'  ',()=>'- ')}
+}),base.marks);
+const BL={tight:true};
+const {setBlockType,baseKeymap}=PM.commands,{wrapInList,sinkListItem,liftListItem,splitListItem}=PM.list;
+const {history,undo,redo}=PM.history,{keymap}=PM.keymap;
+const {inputRules,textblockTypeInputRule,wrappingInputRule}=PM.inputrules;
+const $=id=>document.getElementById(id);
+const KEY='lexiflow.lab.editor';
+
+const SAMPLE=`# Busuu B1
+
+## Unit 4 · Phrasal verbs
+
+### Lesson 1 · Coming up with ideas
+
+To come up with means to think of an idea or a plan.
+
+- She came up with a better way to learn.
+  - She keeps the words she finds while reading.
+- To look up a word is to search for it in a dictionary.
+
+Write below to try it…
+`;
+let md;try{md=localStorage.getItem(KEY)}catch(e){}
+if(md==null)md=SAMPLE;
+
+/* typing "# ", "## ", "### " or "- " turns the line into that block, like in most note apps */
+const rules=inputRules({rules:[
+  textblockTypeInputRule(/^(#{1,3})\s$/,schema.nodes.heading,m=>({level:m[1].length})),
+  wrappingInputRule(/^\s*[-*]\s$/,schema.nodes.bullet_list,BL)
+]});
+/* an empty note shows a soft hint */
+const hint=new Plugin({props:{decorations(s){const d=s.doc;
+  if(d.childCount===1&&d.firstChild.isTextblock&&d.firstChild.content.size===0)
+    return DecorationSet.create(d,[Decoration.node(0,d.firstChild.nodeSize,{class:'empty-doc'})]);
+  return null}}});
+
+const li=schema.nodes.list_item;
+/* Enter on an empty list item steps out of the list (one level at a time), like every note app */
+function enter(s,d){
+  const $f=s.selection.$from;
+  if(s.selection.empty&&$f.parent.content.size===0&&$f.depth>=2&&$f.node(-1).type===li)return liftListItem(li)(s,d);
+  return splitListItem(li)(s,d);
+}
+const view=new EditorView($('ed'),{
+  state:EditorState.create({doc:parser.parse(md),plugins:[
+    rules,hint,history(),
+    keymap({'Mod-z':undo,'Mod-y':redo,'Shift-Mod-z':redo,'Enter':enter,'Tab':sinkListItem(li),'Shift-Tab':liftListItem(li)}),
+    keymap(baseKeymap)
+  ]}),
+  /* keep the caret clear of the bar when the view scrolls to it */
+  scrollMargin:{top:20,bottom:80,left:0,right:0},
+  dispatchTransaction(tr){
+    const s=view.state.apply(tr);view.updateState(s);
+    if(tr.docChanged){md=ser.serialize(s.doc);try{localStorage.setItem(KEY,md)}catch(e){}showMd()}
+    paintBar();
+  }
+});
+
+/* --- the bar --- */
+function inList(s){const $f=s.selection.$from;for(let d=$f.depth;d>0;d--)if($f.node(d).type===li)return true;return false}
+function blockKey(s){const n=s.selection.$from.parent;return n.type===schema.nodes.heading?'h'+n.attrs.level:'p'}
+function run(k){
+  const s=view.state;let cmd;
+  if(k==='p')cmd=setBlockType(schema.nodes.paragraph);
+  else if(k[0]==='h')cmd=setBlockType(schema.nodes.heading,{level:+k[1]});
+  /* → nests: a plain line becomes a list item; a list item goes one level deeper */
+  else if(k==='in')cmd=inList(s)?sinkListItem(li):wrapInList(schema.nodes.bullet_list,BL);
+  /* ← brings it back one level, and out of the list at the top */
+  else if(k==='out')cmd=liftListItem(li);
+  if(cmd)cmd(s,view.dispatch);
+  view.focus();
+}
+function paintBar(){
+  const s=view.state,cur=blockKey(s);
+  document.querySelectorAll('#bar button').forEach(b=>{
+    const k=b.dataset.k;
+    if(k==='in'||k==='out'){b.disabled=!(k==='in'?(inList(s)?sinkListItem(li)(s):wrapInList(schema.nodes.bullet_list,BL)(s)):liftListItem(li)(s));return}
+    b.setAttribute('aria-pressed',String(k===cur));
+  });
+}
+/* the bar's buttons never take the focus, or the keyboard would drop */
+$('bar').addEventListener('pointerdown',e=>e.preventDefault());
+$('bar').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled)run(b.dataset.k)});
+view.dom.addEventListener('focus',()=>{$('bar').classList.add('on');paintBar()});
+view.dom.addEventListener('blur',()=>setTimeout(()=>{if(!view.hasFocus())$('bar').classList.remove('on')},120));
+
+/* --- lab tools --- */
+let mdOn=false;
+function showMd(){if(mdOn)$('md').textContent=md}
+$('showMd').addEventListener('click',()=>{mdOn=!mdOn;$('mdBox').classList.toggle('on',mdOn);$('showMd').textContent=mdOn?'Hide Markdown':'Show Markdown';md=ser.serialize(view.state.doc);showMd()});
+$('reset').addEventListener('click',()=>{
+  md=SAMPLE;try{localStorage.removeItem(KEY)}catch(e){}
+  view.updateState(EditorState.create({doc:parser.parse(md),plugins:view.state.plugins}));showMd();
+});
+paintBar();
+</script>
+</body>
+</html>
