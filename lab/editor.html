@@ -55,15 +55,30 @@ header p{margin:4px 0 0;color:var(--muted);font-size:13px}
 .hpop .hl3{font-size:15px;font-weight:700;color:var(--accent)}
 .hpop .hlp{font:16px Georgia,"Times New Roman",serif}
 .ProseMirror strong{font-weight:700;color:#fff}
+/* read or write, like UpNote: each mode owns the long-press */
+.top{position:sticky;top:0;z-index:12;display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:rgba(18,18,18,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.topname{font-weight:700;font-size:15px}
+.modebtn{border:0;border-radius:999px;background:var(--card);color:var(--text);font:600 14px system-ui,sans-serif;padding:8px 16px;border:1px solid var(--line)}
+body.editing .modebtn{background:var(--accent);color:var(--ink);border-color:var(--accent)}
+body:not(.editing) .ProseMirror{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;caret-color:transparent}
+.lexi{position:fixed;z-index:20;max-width:260px;background:#232323;border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.5);font:13px/1.45 system-ui,sans-serif;color:var(--muted)}
+.lexi b{display:block;color:var(--text);font-size:16px;margin-bottom:2px}
+.lexi[hidden]{display:none}
+.ProseMirror .lexmark{background:rgba(245,194,66,.28);border-radius:3px}
+.bar button[data-k="undo"],.bar button[data-k="redo"]{font-size:19px;line-height:1}
 #mdBox{margin:0 16px 24px;display:none}
 #mdBox.on{display:block}
 #mdBox pre{background:#0c0c0c;border:1px solid var(--line);border-radius:12px;padding:12px;font:12px/1.55 ui-monospace,monospace;color:#cfcfcf;white-space:pre-wrap;margin:0}
 </style>
 </head>
 <body>
+<div class="top">
+  <span class="topname">Lab · editor</span>
+  <button type="button" id="mode" class="modebtn">Edit</button>
+</div>
 <header>
-  <h1>Lab · editor</h1>
-  <p>A Lexicon note with ProseMirror. Tap the text to write: the bar should sit right on the keyboard. It keeps what you write between visits.</p>
+  <p id="hintRead">A Lexicon note opens to read. Long-press a word: Lexi answers, not the phone's menu. Tap <b>Edit</b> to write.</p>
+  <p id="hintEdit" hidden>Writing: the bar sits on the keyboard and long-press gives the phone's own menu (copy, paste). <b>Done</b> goes back to reading.</p>
 </header>
 <div class="tools">
   <button type="button" id="showMd">Show Markdown</button>
@@ -72,6 +87,7 @@ header p{margin:4px 0 0;color:var(--muted);font-size:13px}
 <div id="mdBox"><pre id="md"></pre></div>
 <div id="ed"></div>
 
+<div class="lexi" id="lexi" role="dialog" hidden></div>
 <div class="bar" id="bar" role="toolbar" aria-label="Format">
   <button type="button" data-k="undo" aria-label="Undo">↶</button>
   <button type="button" data-k="redo" aria-label="Redo">↷</button>
@@ -93,11 +109,48 @@ header p{margin:4px 0 0;color:var(--muted);font-size:13px}
 <script src="pm.js"></script>
 <script>
 const {EditorState,Plugin}=PM.state,{EditorView,Decoration,DecorationSet}=PM.view;
-const {schema,defaultMarkdownParser:parser,defaultMarkdownSerializer:base,MarkdownSerializer}=PM.markdown;
+const {defaultMarkdownParser:mdBase,defaultMarkdownSerializer:base,MarkdownSerializer,MarkdownParser}=PM.markdown;
+/* Only what LexiFlow's reader knows how to show: titles (3 levels), text, bold, bullet and numbered lists.
+   Whatever comes in by paste from Busuu or the web is read through this, so images, links, colors,
+   tables or quotes melt into plain text instead of sneaking in. */
+const schema=new PM.model.Schema({
+  nodes:{
+    doc:{content:'block+'},
+    paragraph:{content:'inline*',group:'block',parseDOM:[{tag:'p'},{tag:'div',priority:10},{tag:'blockquote'},{tag:'pre',preserveWhitespace:'full'},{tag:'td'},{tag:'th'}],toDOM:()=>['p',0]},
+    heading:{attrs:{level:{default:1}},content:'inline*',group:'block',defining:true,
+      parseDOM:[1,2,3,4,5,6].map(n=>({tag:'h'+n,attrs:{level:Math.min(n,3)}})),toDOM:n=>['h'+n.attrs.level,0]},
+    bullet_list:{content:'list_item+',group:'block',attrs:{tight:{default:true}},parseDOM:[{tag:'ul'}],toDOM:()=>['ul',0]},
+    ordered_list:{content:'list_item+',group:'block',attrs:{order:{default:1},tight:{default:true}},
+      parseDOM:[{tag:'ol',getAttrs:d=>({order:d.hasAttribute('start')?+d.getAttribute('start'):1})}],toDOM:n=>n.attrs.order==1?['ol',0]:['ol',{start:n.attrs.order},0]},
+    list_item:{content:'paragraph block*',defining:true,parseDOM:[{tag:'li'}],toDOM:()=>['li',0]},
+    text:{group:'inline'},
+    hard_break:{inline:true,group:'inline',selectable:false,parseDOM:[{tag:'br'}],toDOM:()=>['br']}
+  },
+  marks:{
+    strong:{parseDOM:[{tag:'strong'},{tag:'b',getAttrs:n=>n.style.fontWeight!='normal'&&null},
+      {style:'font-weight',getAttrs:v=>/^(bold(er)?|[5-9]\d{2,})$/.test(v)&&null}],toDOM:()=>['strong',0]}
+  }
+});
+const T={tight:true};
+const parser=new MarkdownParser(schema,mdBase.tokenizer,{
+  paragraph:{block:'paragraph'},
+  heading:{block:'heading',getAttrs:t=>({level:Math.min(+t.tag.slice(1),3)})},
+  bullet_list:{block:'bullet_list',getAttrs:()=>T},
+  ordered_list:{block:'ordered_list',getAttrs:t=>({order:+t.attrGet('start')||1,tight:true})},
+  list_item:{block:'list_item'},
+  hardbreak:{node:'hard_break'},
+  strong:{mark:'strong'},
+  /* anything else Markdown can say keeps its words and loses its shape */
+  blockquote:{ignore:true},code_block:{block:'paragraph',noCloseToken:true},fence:{block:'paragraph',noCloseToken:true},
+  hr:{ignore:true,noCloseToken:true},image:{ignore:true,noCloseToken:true},
+  em:{ignore:true},s:{ignore:true},link:{ignore:true},code_inline:{ignore:true,noCloseToken:true}
+});
 /* Markdown as people write it: "- " bullets, and lists kept tight (no blank line between items) */
-const ser=new MarkdownSerializer(Object.assign({},base.nodes,{
+const ser=new MarkdownSerializer({
+  paragraph:base.nodes.paragraph,heading:base.nodes.heading,list_item:base.nodes.list_item,
+  ordered_list:base.nodes.ordered_list,hard_break:base.nodes.hard_break,text:base.nodes.text,
   bullet_list(st,node){st.renderList(node,'  ',()=>'- ')}
-}),base.marks);
+},{strong:base.marks.strong});
 const BL={tight:true};
 const {setBlockType,toggleMark,baseKeymap}=PM.commands,{wrapInList,sinkListItem,liftListItem,splitListItem}=PM.list;
 const {history,undo,redo}=PM.history,{keymap}=PM.keymap;
@@ -140,7 +193,9 @@ function enter(s,d){
   if(s.selection.empty&&$f.parent.content.size===0&&$f.depth>=2&&$f.node(-1).type===li)return liftListItem(li)(s,d);
   return splitListItem(li)(s,d);
 }
+let editing=false;
 const view=new EditorView($('ed'),{
+  editable:()=>editing,
   state:EditorState.create({doc:parser.parse(md),plugins:[
     rules,hint,history(),
     keymap({'Mod-b':toggleMark(schema.marks.strong),'Mod-z':undo,'Mod-y':redo,'Shift-Mod-z':redo,'Enter':enter,'Tab':sinkListItem(li),'Shift-Tab':liftListItem(li)}),
@@ -208,7 +263,51 @@ function paintBar(){
 /* the bar's buttons never take the focus, or the keyboard would drop */
 $('bar').addEventListener('pointerdown',e=>e.preventDefault());
 $('bar').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled)run(b.dataset.k)});
-view.dom.addEventListener('focus',()=>{$('bar').classList.add('on');paintBar()});
+view.dom.addEventListener('focus',()=>{if(!editing)return;$('bar').classList.add('on');paintBar()});
+
+/* --- read / edit --- */
+function setMode(on){
+  editing=on;document.body.classList.toggle('editing',on);
+  $('mode').textContent=on?'Done':'Edit';$('hintRead').hidden=on;$('hintEdit').hidden=!on;hideLexi();
+  view.setProps({});
+  if(on){
+    view.focus();
+    /* first time in: the caret waits at the end, ready to keep writing */
+    if(!setMode.been){setMode.been=1;view.dispatch(view.state.tr.setSelection(PM.state.Selection.atEnd(view.state.doc)).scrollIntoView())}
+  }else{view.dom.blur();getSelection().removeAllRanges();$('bar').classList.remove('on');closeH()}
+}
+$('mode').addEventListener('click',()=>setMode(!editing));
+
+/* reading: a long-press belongs to Lexi. Here it only shows where the meaning, highlight and audio will go. */
+let lp=null;
+function wordAt(x,y){
+  const r=document.caretRangeFromPoint?document.caretRangeFromPoint(x,y):null;if(!r||!view.dom.contains(r.startContainer)||r.startContainer.nodeType!==3)return null;
+  const t=r.startContainer,d=t.data;let a=r.startOffset,b=r.startOffset;
+  while(a>0&&/[\w'’-]/.test(d[a-1]))a--;while(b<d.length&&/[\w'’-]/.test(d[b]))b++;
+  if(a===b)return null;const rr=document.createRange();rr.setStart(t,a);rr.setEnd(t,b);return {word:d.slice(a,b),rect:rr.getBoundingClientRect(),range:rr};
+}
+let mark=null;
+function hideLexi(){$('lexi').hidden=true;if(mark){mark.remove();mark=null}}
+function showLexi(w){
+  const L=$('lexi');L.innerHTML='';const b=document.createElement('b');b.textContent=w.word;L.append(b,document.createTextNode('Lexi: meaning, highlight and audio go here.'));
+  L.hidden=false;const lw=L.offsetWidth,lh=L.offsetHeight;
+  let x=Math.max(8,Math.min(innerWidth-lw-8,w.rect.left+w.rect.width/2-lw/2)),y=w.rect.top-lh-10;if(y<60)y=w.rect.bottom+10;
+  L.style.left=x+'px';L.style.top=y+'px';
+  /* a soft mark on the word, drawn over the page (the note itself is untouched) */
+  mark=document.createElement('div');mark.className='lexmark';Object.assign(mark.style,{position:'fixed',left:w.rect.left-2+'px',top:w.rect.top+'px',width:w.rect.width+4+'px',height:w.rect.height+'px',pointerEvents:'none',background:'rgba(245,194,66,.28)',borderRadius:'3px',zIndex:5});
+  document.body.appendChild(mark);
+}
+view.dom.addEventListener('pointerdown',e=>{
+  if(editing)return;hideLexi();
+  const x=e.clientX,y=e.clientY;clearTimeout(lp&&lp.t);
+  lp={x,y,t:setTimeout(()=>{const w=wordAt(x,y);if(w)showLexi(w);lp=null},450)};
+});
+view.dom.addEventListener('pointermove',e=>{if(lp&&Math.hypot(e.clientX-lp.x,e.clientY-lp.y)>10){clearTimeout(lp.t);lp=null}});
+['pointerup','pointercancel'].forEach(t=>view.dom.addEventListener(t,()=>{if(lp){clearTimeout(lp.t);lp=null}}));
+/* no phone menu while reading */
+view.dom.addEventListener('contextmenu',e=>{if(!editing)e.preventDefault()});
+addEventListener('scroll',hideLexi,{passive:true});
+document.addEventListener('pointerdown',e=>{if(!view.dom.contains(e.target)&&!$('lexi').contains(e.target))hideLexi()});
 view.dom.addEventListener('blur',()=>setTimeout(()=>{if(!view.hasFocus()){$('bar').classList.remove('on');closeH()}},120));
 
 /* --- lab tools --- */
