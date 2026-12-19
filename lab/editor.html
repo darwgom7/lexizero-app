@@ -65,7 +65,9 @@ body:not(.editing) .ProseMirror{-webkit-user-select:none;user-select:none;-webki
 .lexi b{display:block;color:var(--text);font-size:16px;margin-bottom:2px}
 .lexi[hidden]{display:none}
 .ProseMirror .lexmark{background:rgba(245,194,66,.28);border-radius:3px}
-.bar button[data-k="undo"],.bar button[data-k="redo"]{font-size:19px;line-height:1}
+/* drawn icons, one line style: every phone shows them the same (font arrows came out tiny and uneven) */
+.bar button{display:inline-flex;align-items:center;justify-content:center}
+.bar button svg{display:block}
 #mdBox{margin:0 16px 24px;display:none}
 #mdBox.on{display:block}
 #mdBox pre{background:#0c0c0c;border:1px solid var(--line);border-radius:12px;padding:12px;font:12px/1.55 ui-monospace,monospace;color:#cfcfcf;white-space:pre-wrap;margin:0}
@@ -89,14 +91,14 @@ body:not(.editing) .ProseMirror{-webkit-user-select:none;user-select:none;-webki
 
 <div class="lexi" id="lexi" role="dialog" hidden></div>
 <div class="bar" id="bar" role="toolbar" aria-label="Format">
-  <button type="button" data-k="undo" aria-label="Undo">↶</button>
-  <button type="button" data-k="redo" aria-label="Redo">↷</button>
+  <button type="button" data-k="undo" aria-label="Undo"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+  <button type="button" data-k="redo" aria-label="Redo"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
   <span class="sep"></span>
   <button type="button" data-k="bold" aria-label="Bold"><b>B</b></button>
   <button type="button" data-k="h" aria-label="Headings" aria-haspopup="true" aria-expanded="false">H<span class="caret">▾</span></button>
   <span class="sep"></span>
-  <button type="button" data-k="in" aria-label="Indent">→</button>
-  <button type="button" data-k="out" aria-label="Outdent">←</button>
+  <button type="button" data-k="in" aria-label="Indent"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 6H11"/><path d="M21 12H11"/><path d="M21 18H11"/><path d="m3 8 4 4-4 4"/></svg></button>
+  <button type="button" data-k="out" aria-label="Outdent"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 6H11"/><path d="M21 12H11"/><path d="M21 18H11"/><path d="m7 8-4 4 4 4"/></svg></button>
 </div>
 <!-- the H family: each choice shows how it will look, so it's clear the three titles and Normal belong together -->
 <div class="hpop" id="hpop" role="menu" aria-label="Headings" hidden>
