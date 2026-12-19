@@ -41,6 +41,20 @@ header p{margin:4px 0 0;color:var(--muted);font-size:13px}
 .bar{gap:5px;padding:0 8px}
 .bar button{flex:1 1 auto;min-width:0;padding:0 6px;font-size:13.5px}
 .bar button[data-k="in"],.bar button[data-k="out"]{flex:none;width:38px;padding:0}
+/* the bar now fits: undo, redo · B · H · arrows */
+.bar button{flex:1 1 0}
+.bar button[data-k="h"] .caret{font-size:10px;margin-left:3px;opacity:.7}
+.bar button[data-k="h"][aria-expanded="true"]{border-color:var(--accent)}
+.hpop{position:fixed;z-index:11;bottom:calc(var(--bar) + 6px);min-width:180px;background:#1f1f1f;border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:2px}
+.hpop[hidden]{display:none}
+.hpop button{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:44px;border:0;border-radius:10px;background:none;color:var(--text);padding:0 12px;text-align:left;font-family:system-ui,sans-serif}
+.hpop button[aria-checked="true"]{background:#2a2a2a}
+.hpop button[aria-checked="true"]::after{content:'✓';color:var(--accent);font-size:15px;font-weight:700}
+.hpop .hl1{font-size:21px;font-weight:700}
+.hpop .hl2{font-size:17px;font-weight:700}
+.hpop .hl3{font-size:15px;font-weight:700;color:var(--accent)}
+.hpop .hlp{font:16px Georgia,"Times New Roman",serif}
+.ProseMirror strong{font-weight:700;color:#fff}
 #mdBox{margin:0 16px 24px;display:none}
 #mdBox.on{display:block}
 #mdBox pre{background:#0c0c0c;border:1px solid var(--line);border-radius:12px;padding:12px;font:12px/1.55 ui-monospace,monospace;color:#cfcfcf;white-space:pre-wrap;margin:0}
@@ -59,13 +73,21 @@ header p{margin:4px 0 0;color:var(--muted);font-size:13px}
 <div id="ed"></div>
 
 <div class="bar" id="bar" role="toolbar" aria-label="Format">
-  <button type="button" data-k="h1">Title</button>
-  <button type="button" data-k="h2">Subtitle</button>
-  <button type="button" data-k="h3">Lesson</button>
-  <button type="button" data-k="p">Normal</button>
+  <button type="button" data-k="undo" aria-label="Undo">↶</button>
+  <button type="button" data-k="redo" aria-label="Redo">↷</button>
+  <span class="sep"></span>
+  <button type="button" data-k="bold" aria-label="Bold"><b>B</b></button>
+  <button type="button" data-k="h" aria-label="Headings" aria-haspopup="true" aria-expanded="false">H<span class="caret">▾</span></button>
   <span class="sep"></span>
   <button type="button" data-k="in" aria-label="Indent">→</button>
   <button type="button" data-k="out" aria-label="Outdent">←</button>
+</div>
+<!-- the H family: each choice shows how it will look, so it's clear the three titles and Normal belong together -->
+<div class="hpop" id="hpop" role="menu" aria-label="Headings" hidden>
+  <button type="button" role="menuitemradio" data-k="h1" class="hl1">Title</button>
+  <button type="button" role="menuitemradio" data-k="h2" class="hl2">Subtitle</button>
+  <button type="button" role="menuitemradio" data-k="h3" class="hl3">Lesson</button>
+  <button type="button" role="menuitemradio" data-k="p" class="hlp">Normal</button>
 </div>
 
 <script src="pm.js"></script>
@@ -77,7 +99,7 @@ const ser=new MarkdownSerializer(Object.assign({},base.nodes,{
   bullet_list(st,node){st.renderList(node,'  ',()=>'- ')}
 }),base.marks);
 const BL={tight:true};
-const {setBlockType,baseKeymap}=PM.commands,{wrapInList,sinkListItem,liftListItem,splitListItem}=PM.list;
+const {setBlockType,toggleMark,baseKeymap}=PM.commands,{wrapInList,sinkListItem,liftListItem,splitListItem}=PM.list;
 const {history,undo,redo}=PM.history,{keymap}=PM.keymap;
 const {inputRules,textblockTypeInputRule,wrappingInputRule}=PM.inputrules;
 const $=id=>document.getElementById(id);
@@ -121,7 +143,7 @@ function enter(s,d){
 const view=new EditorView($('ed'),{
   state:EditorState.create({doc:parser.parse(md),plugins:[
     rules,hint,history(),
-    keymap({'Mod-z':undo,'Mod-y':redo,'Shift-Mod-z':redo,'Enter':enter,'Tab':sinkListItem(li),'Shift-Tab':liftListItem(li)}),
+    keymap({'Mod-b':toggleMark(schema.marks.strong),'Mod-z':undo,'Mod-y':redo,'Shift-Mod-z':redo,'Enter':enter,'Tab':sinkListItem(li),'Shift-Tab':liftListItem(li)}),
     keymap(baseKeymap)
   ]}),
   /* keep the caret clear of the bar when the view scrolls to it */
@@ -136,30 +158,58 @@ const view=new EditorView($('ed'),{
 /* --- the bar --- */
 function inList(s){const $f=s.selection.$from;for(let d=$f.depth;d>0;d--)if($f.node(d).type===li)return true;return false}
 function blockKey(s){const n=s.selection.$from.parent;return n.type===schema.nodes.heading?'h'+n.attrs.level:'p'}
+const bold=toggleMark(schema.marks.strong);
+function boldOn(s){
+  const m=schema.marks.strong,{from,to,empty,$from}=s.selection;
+  if(empty)return !!m.isInSet(s.storedMarks||$from.marks());
+  return s.doc.rangeHasMark(from,to,m);
+}
 function run(k){
   const s=view.state;let cmd;
-  if(k==='p')cmd=setBlockType(schema.nodes.paragraph);
+  if(k==='h'){toggleH();return}
+  if(k==='undo')cmd=undo;
+  else if(k==='redo')cmd=redo;
+  /* bold touches only what is selected (or what you type next, with nothing selected) */
+  else if(k==='bold')cmd=bold;
+  else if(k==='p')cmd=setBlockType(schema.nodes.paragraph);
   else if(k[0]==='h')cmd=setBlockType(schema.nodes.heading,{level:+k[1]});
   /* → nests: a plain line becomes a list item; a list item goes one level deeper */
   else if(k==='in')cmd=inList(s)?sinkListItem(li):wrapInList(schema.nodes.bullet_list,BL);
   /* ← brings it back one level, and out of the list at the top */
   else if(k==='out')cmd=liftListItem(li);
   if(cmd)cmd(s,view.dispatch);
-  view.focus();
+  closeH();view.focus();
 }
+/* --- the H menu --- */
+function toggleH(){$('hpop').hidden?openH():closeH()}
+function openH(){
+  const b=document.querySelector('#bar [data-k=h]'),r=b.getBoundingClientRect(),pop=$('hpop');
+  pop.hidden=false;
+  const w=pop.offsetWidth;pop.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+'px';
+  b.setAttribute('aria-expanded','true');paintBar();
+}
+function closeH(){$('hpop').hidden=true;document.querySelector('#bar [data-k=h]').setAttribute('aria-expanded','false')}
+$('hpop').addEventListener('pointerdown',e=>e.preventDefault());
+$('hpop').addEventListener('click',e=>{const b=e.target.closest('button');if(b)run(b.dataset.k)});
+/* tapping the text closes it */
+view.dom.addEventListener('pointerdown',closeH);
 function paintBar(){
   const s=view.state,cur=blockKey(s);
   document.querySelectorAll('#bar button').forEach(b=>{
     const k=b.dataset.k;
     if(k==='in'||k==='out'){b.disabled=!(k==='in'?(inList(s)?sinkListItem(li)(s):wrapInList(schema.nodes.bullet_list,BL)(s)):liftListItem(li)(s));return}
-    b.setAttribute('aria-pressed',String(k===cur));
+    if(k==='undo'||k==='redo'){b.disabled=!(k==='undo'?undo(s):redo(s));return}
+    if(k==='bold'){b.setAttribute('aria-pressed',String(boldOn(s)));b.disabled=!bold(s);return}
+    /* H lights up while the line is a Title, Subtitle or Lesson */
+    if(k==='h')b.setAttribute('aria-pressed',String(cur!=='p'));
   });
+  document.querySelectorAll('#hpop button').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.k===cur)));
 }
 /* the bar's buttons never take the focus, or the keyboard would drop */
 $('bar').addEventListener('pointerdown',e=>e.preventDefault());
 $('bar').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled)run(b.dataset.k)});
 view.dom.addEventListener('focus',()=>{$('bar').classList.add('on');paintBar()});
-view.dom.addEventListener('blur',()=>setTimeout(()=>{if(!view.hasFocus())$('bar').classList.remove('on')},120));
+view.dom.addEventListener('blur',()=>setTimeout(()=>{if(!view.hasFocus()){$('bar').classList.remove('on');closeH()}},120));
 
 /* --- lab tools --- */
 let mdOn=false;
