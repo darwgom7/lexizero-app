@@ -870,7 +870,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.37.4';
+const VERSION='2.37.5';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -3789,6 +3789,8 @@ function txEdit(text,useId){
   txFill(text,useId?vUseId(TX.key,useId):vLatest(TX.key));
 }
 function txFill(text,u){
+  /* the meaning box steps aside while you edit, and comes back with the voice when the box closes */
+  clearTimeout(TX.tipT);TIP.man=0;TIP.rows=[];TIP.sig='';TIP.seen.clear();$('vTip').hidden=true;
   TX.useId=u?u.id:null;
   $('txSel').textContent=text;$('txIn').value=u?u.m:'';$('txDel').hidden=!u;
   TX.c=u&&VCOL.includes(u.c)?u.c:'coral';paintDots();
@@ -3817,7 +3819,7 @@ function txClose(quiet){
   if(!TX.open){if(!quiet)selClear();return}
   TX.open=false;TX.run++;$('txPop').hidden=true;$('txIn').blur();
   if(!quiet){selClear();if(TX.was&&view==='reader')play()}
-  TX.was=false;
+  TX.was=false;if(view==='reader')autoTip();
 }
 $('txSave').addEventListener('click',()=>{
   const m=$('txIn').value.trim();
