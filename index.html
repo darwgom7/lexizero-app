@@ -870,7 +870,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.37.3';
+const VERSION='2.37.4';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1415,6 +1415,20 @@ function migrateVocab(){
   if(loose&&lines.length){loose.md=((loose.md||'').replace(/\s+$/,'')+(loose.md?'\n':'')+lines.join('\n')).trim();loose.at=Date.now();saveLex()}
   save('lexiflow.vocab',vocab);
 }
+/* 2.37.4: items saved with a stray mark at the edge ("…photograph.") join the same item without it;
+   every use is kept, nothing is lost */
+function mergeVocabKeys(){
+  let ch=false;
+  Object.keys(vocab).forEach(k=>{const v=vocab[k],nk=normV(k);if(!v||!Array.isArray(v.uses)||nk===k)return;ch=true;
+    if(!nk){return}
+    const t=vTrim(v.t||k)||nk;
+    if(vocab[nk]&&Array.isArray(vocab[nk].uses)){const w=vocab[nk];
+      v.uses.forEach(u=>{if(!w.uses.some(x=>x.id===u.id||(x.src&&u.src&&x.src.id===u.src.id&&x.m===u.m)))w.uses.push(u)});
+      w.at=Math.min(w.at||Date.now(),v.at||Date.now())}
+    else vocab[nk]={t,at:v.at,uses:v.uses};
+    delete vocab[k]});
+  if(ch)save('lexiflow.vocab',vocab);
+}
 function ctxLine(k,s){
   const line=el('div','nbctx'),m=vocabRe(k).exec(String(s).replace(/[’‘]/g,"'"));
   if(!m){line.textContent=s;return line}
@@ -1786,7 +1800,7 @@ function nlStart(x,y){
   SEL.w0=w;SEL.free=false;
   /* holding a saved word or phrase picks all of it; moving the finger frees the selection */
   const v=nlFind(h.text).filter(f=>h.off>=f.s&&h.off<f.e).sort((a,b)=>(a.e-a.s)-(b.e-b.s))[0];if(v)w={s:v.s,e:v.e};
-  SEL.on=true;SEL.note=1;SEL.root=h.root;SEL.base=0;SEL.a=SEL.b=w;nlSelPaint();
+  NL.eat=1;SEL.on=true;SEL.note=1;SEL.root=h.root;SEL.base=0;SEL.a=SEL.b=w;nlSelPaint();
   if(navigator.vibrate)try{navigator.vibrate(12)}catch(e){}
   txClose(true);
 }
@@ -1799,25 +1813,36 @@ function nlMove(x,y){
 function nlSents(t){const out=[],re=/[^.!?…]+(?:[.!?…]+["'”’)]*|$)\s*/g;let m;while((m=re.exec(t))&&m[0])out.push({s:m.index,e:m.index+m[0].replace(/\s+$/,'').length});return out}
 function nlOpen(){
   const n=lxNote(ED.note);if(!n||!SEL.root||SEL.s==null)return;
-  const text=SEL.root.textContent,t=text.slice(SEL.s,SEL.e).replace(/\s+/g,' ').trim();if(!t)return;
+  const text=SEL.root.textContent,t=vTrim(text.slice(SEL.s,SEL.e).replace(/\s+/g,' ').trim());if(!t)return;
   TX.text=t;TX.key=normV(t);TX.run++;TX.was=false;
   const ss=nlSents(text).filter(x=>x.s<SEL.e&&SEL.s<x.e);
   TX.ctx={kind:'note',id:n.id,title:noteTitle(n),s:ss.length?text.slice(ss[0].s,ss[ss.length-1].e).replace(/\s+/g,' ').trim():t};
   /* the use of THIS note; a word saved elsewhere starts a new use here and shows "Also saved" */
   txFill(t,vUseFor(TX.key,n.id));
 }
+/* tapping a saved word in a note: what it means shows for a moment, like in a reading */
+function nlTap(e){
+  if(NL.eat||ED.editing||TX.open)return;
+  const h=nlHit(e.clientX,e.clientY);if(!h)return;
+  const here=nlFind(h.text).filter(f=>h.off>=f.s&&h.off<f.e&&vocab[f.k]).sort(vOrder);if(!here.length)return;
+  if(!tipFill(here.slice(0,3),k=>vUseFor(k,ED.note)||vLatest(k)))return;TIP.sig='';
+  const r=rangeIn(h.root,here[0].s,here[0].e);if(!r){$('vTip').hidden=true;return}
+  tipPlaceAt(r.getClientRects()[0],null,false);
+  TIP.man=Date.now()+2800;clearTimeout(TX.tipT);TX.tipT=setTimeout(()=>{TIP.man=0;$('vTip').hidden=true},2800);
+}
 function nlDown(x,y,src){clearTimeout(NL.t);NL.x=x;NL.y=y;NL.src=src;NL.t=setTimeout(()=>{NL.t=0;nlStart(NL.x,NL.y)},450)}
 function nlMoveEv(x,y,e){
   if(SEL.on&&SEL.note){if(e&&e.cancelable)e.preventDefault();nlMove(x,y);return}
   if(NL.t&&Math.hypot(x-NL.x,y-NL.y)>10){clearTimeout(NL.t);NL.t=0}
 }
-function nlUp(){clearTimeout(NL.t);NL.t=0;if(SEL.on&&SEL.note){SEL.on=false;SEL.note=0;nlOpen()}}
+function nlUp(){clearTimeout(NL.t);NL.t=0;if(NL.eat)setTimeout(()=>{NL.eat=0},400);if(SEL.on&&SEL.note){SEL.on=false;SEL.note=0;nlOpen()}}
 function nlWire(dom){
   dom.addEventListener('touchstart',e=>{NL.tt=Date.now();if(ED.editing||e.touches.length!==1){clearTimeout(NL.t);return}const t=e.touches[0];nlDown(t.clientX,t.clientY,'touch')},{passive:true});
   dom.addEventListener('touchmove',e=>{const t=e.touches[0];if(t)nlMoveEv(t.clientX,t.clientY,e)},{passive:false});
   dom.addEventListener('touchend',e=>{if(SEL.on&&SEL.note&&e.cancelable)e.preventDefault();nlUp()});
   dom.addEventListener('touchcancel',()=>{clearTimeout(NL.t);if(SEL.on&&SEL.note)nlUp()});
   dom.addEventListener('mousedown',e=>{if(ED.editing||e.button||NL.src==='touch'&&Date.now()-NL.tt<800)return;nlDown(e.clientX,e.clientY,'mouse')});
+  dom.addEventListener('click',nlTap);
 }
 document.addEventListener('mousemove',e=>{if(NL.src==='mouse'&&(NL.t||SEL.on&&SEL.note))nlMoveEv(e.clientX,e.clientY,e)});
 document.addEventListener('mouseup',()=>{if(NL.src==='mouse')nlUp()});
@@ -3577,7 +3602,10 @@ async function suggest(text){
   save('lexiflow.txCache',Object.fromEntries(txCache));return res;
 }
 /* saved meanings */
-const normV=t=>String(t||'').replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim().toLowerCase();
+/* the key of a saved item: spaces and quotes evened out, and punctuation at the edges dropped,
+   so "photograph." and "photograph" are the same thing you saved (2.37.4) */
+const vTrim=t=>String(t||'').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,'');
+const normV=t=>vTrim(String(t||'').replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim()).toLowerCase();
 let vocab=load('lexiflow.vocab',{})||{};
 const VOC={bySeg:new Map()};
 const hlOK=typeof CSS!=='undefined'&&CSS.highlights&&typeof Highlight!=='undefined';
@@ -3823,9 +3851,9 @@ if(window.visualViewport)visualViewport.addEventListener('resize',()=>{if(TX.ope
 /* One box for meanings, whether you tap or the voice passes by: a row for each saved item,
    the words wearing the same marker as in the text, then what they mean to you. */
 const vOrder=(a,b)=>a.s-b.s||(b.e-b.s)-(a.e-a.s);
-function tipFill(list){
+function tipFill(list,useOf){
   const tip=$('vTip');tip.textContent='';
-  list.forEach(f=>{const u=vUseHere(f.k);if(!u)return;
+  list.forEach(f=>{const u=(useOf||vUseHere)(f.k);if(!u)return;
     const row=el('div','vrow');row.appendChild(el('i','vsw vb-'+vColor(f.k,u)));
     row.appendChild(el('span','vmean',u.m));tip.appendChild(row)});
   tip.hidden=!tip.firstChild;return !tip.hidden;
@@ -4174,7 +4202,7 @@ $('version').textContent='LexiFlow '+VERSION;
 window.addEventListener('online',()=>{if(view==='reader')note('')});
 window.addEventListener('offline',()=>{if(view==='reader')note('You are offline. Saved parts still play.')});
 
-joinSplitBooks();migrateVocab();
+joinSplitBooks();migrateVocab();mergeVocabKeys();
 renderHome();show('home');takeShare();
 if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)){
   window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
