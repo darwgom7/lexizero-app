@@ -373,7 +373,10 @@ body.focuson #immExit{visibility:hidden}
 .nbt span{background:linear-gradient(transparent 76%,rgb(var(--vc) / var(--va)) 76%,rgb(var(--vc) / var(--va)) 92%,transparent 92%);-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .nbm{font-size:14px;color:var(--text);opacity:.82}
 /* the sentence it was saved from, kept for when its reading is gone */
-.nbfil{display:flex;flex-direction:column;gap:8px}
+.nbfil{align-items:center}
+.nbgap{flex:1 0 8px}
+.nbcaret{margin-left:4px;font-size:11px;opacity:.7}
+.nbcount{margin:2px 0 -4px}
 .txalso{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted);margin:-2px 0 2px}
 .txalso b{color:var(--text);font-weight:600}
 .nbctx{font-family:var(--read);font-size:14px;line-height:1.5;color:var(--muted);font-style:italic}
@@ -867,7 +870,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.37.2';
+const VERSION='2.37.3';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1328,11 +1331,10 @@ function renderHome(){
     const b=el('button','primary','Open Settings');b.type='button';b.style.alignSelf='flex-start';b.addEventListener('click',openSettings);
     c.appendChild(b);h.appendChild(c);
   }
-  const nVoc=nbItems().length,nLex=LEX.notes.length;
   {
     /* three halves of the same home, always in sight: the Lexicon is a way in too, even before the first reading */
     const sw=el('div','hseg');sw.setAttribute('role','group');sw.setAttribute('aria-label','Library, Notebook or Lexicon');
-    [['library','Library'],['notebook','Notebook'+(nVoc?' · '+nVoc:'')],['lexicon','Lexicon'+(nLex?' · '+nLex:'')]].forEach(([k,l])=>{const b=el('button',null,l);b.type='button';b.dataset.tab=k;b.setAttribute('aria-pressed',String(homeTab()===k));
+    [['library','Library'],['notebook','Notebook'],['lexicon','Lexicon']].forEach(([k,l])=>{const b=el('button',null,l);b.type='button';b.dataset.tab=k;b.setAttribute('aria-pressed',String(homeTab()===k));
       b.addEventListener('click',()=>{if(homeTab()===k)return;settings.homeTab=k;saveSettings();LXV.folder=undefined;LXV.note=null;renderHome();window.scrollTo(0,0)});sw.appendChild(b)});
     h.appendChild(sw);
     if(homeTab()==='notebook'){renderNotebook(h);return}
@@ -1419,7 +1421,9 @@ function ctxLine(k,s){
   line.append(document.createTextNode(s.slice(0,m.index)),el('mark',null,s.slice(m.index,m.index+m[0].length)),document.createTextNode(s.slice(m.index+m[0].length)));
   return line;
 }
-/* two rows, both always in sight: where it came from, and what it is. Both remember where you left them. */
+/* 2.37.3: one row. What it is stays in sight (All · Words · Phrases); where it came from lives in one chip
+   that says in words what it shows ("All sources ▾", "Lexicon ▾"). The count sits above the cards, not in the tabs.
+   Both choices remember where you left them. */
 function renderNotebook(h){
   const items=nbItems();
   if(!items.length){
@@ -1429,17 +1433,17 @@ function renderNotebook(h){
   }
   const org=['all','library','lexicon'].includes(settings.nbOrigin)?settings.nbOrigin:'all';
   const typ=['all','words','phrases'].includes(settings.nbType)?settings.nbType:'all';
-  const inOrg=items.filter(x=>org==='all'||nbOrigin(x.u)===org);
-  const nLib=items.filter(x=>nbOrigin(x.u)==='library').length,nLex=items.filter(x=>nbOrigin(x.u)==='lexicon').length;
-  const words=inOrg.filter(x=>!isPhrase(x.k)).length,phr=inOrg.length-words;
-  const row=(defs,cur,key)=>{const ch=el('div','chips');ch.setAttribute('role','group');
-    defs.forEach(([k,l])=>{const b=el('button','chip',l);b.type='button';b.setAttribute('aria-pressed',String(cur===k));
-      b.addEventListener('click',()=>{if(settings[key]===k)return;settings[key]=k;saveSettings();renderHome()});ch.appendChild(b)});return ch};
-  const fil=el('div','nbfil');
-  const r1=row([['all','All'],['library','Library '+nLib],['lexicon','Lexicon '+nLex]],org,'nbOrigin');r1.setAttribute('aria-label','Where it came from');
-  const r2=row([['all','All'],['words','Words '+words],['phrases','Phrases '+phr]],typ,'nbType');r2.setAttribute('aria-label','Words or phrases');
-  fil.append(r1,r2);h.appendChild(fil);
-  const shown=inOrg.filter(x=>typ==='all'||(typ==='phrases')===isPhrase(x.k));
+  const ORG={all:'All sources',library:'Library',lexicon:'Lexicon'};
+  const ch=el('div','chips nbfil');ch.setAttribute('role','group');ch.setAttribute('aria-label','Filter cards');
+  [['all','All'],['words','Words'],['phrases','Phrases']].forEach(([k,l])=>{const b=el('button','chip',l);b.type='button';b.setAttribute('aria-pressed',String(typ===k));
+    b.addEventListener('click',()=>{if(settings.nbType===k||(k==='all'&&typ==='all'))return;settings.nbType=k;saveSettings();renderHome()});ch.appendChild(b)});
+  ch.appendChild(el('span','nbgap'));
+  const src=el('button','chip nbsrcpick');src.type='button';src.setAttribute('aria-haspopup','dialog');
+  src.append(document.createTextNode(ORG[org]+' '),el('span','nbcaret','▾'));
+  src.addEventListener('click',()=>lxAsk('Show cards from',Object.keys(ORG).map(k=>({label:ORG[k],cur:org===k,run:()=>{if(org===k)return;settings.nbOrigin=k;saveSettings();renderHome()}}))));
+  ch.appendChild(src);h.appendChild(ch);
+  const shown=items.filter(x=>org==='all'||nbOrigin(x.u)===org).filter(x=>typ==='all'||(typ==='phrases')===isPhrase(x.k));
+  h.appendChild(el('p','nbcount muted small',shown.length+(shown.length===1?' card':' cards')));
   if(!shown.length){h.appendChild(el('p','muted',typ==='phrases'?'No phrases here yet. Drag across a few words while you read to save one.':typ==='words'?'No single words here yet.':org==='lexicon'?'Nothing saved from your Lexicon notes yet.':'Nothing saved from your readings yet.'));return}
   const st=el('div','stack');st.style.gap='10px';st.style.paddingBottom='24px';
   VCOL.forEach(c=>{
@@ -1817,11 +1821,8 @@ function nlWire(dom){
 }
 document.addEventListener('mousemove',e=>{if(NL.src==='mouse'&&(NL.t||SEL.on&&SEL.note))nlMoveEv(e.clientX,e.clientY,e)});
 document.addEventListener('mouseup',()=>{if(NL.src==='mouse')nlUp()});
-/* after saving from a note: repaint its bands and the tab's count, without rebuilding the note under your finger */
-function nlRefresh(){
-  nlPaint();const b=document.querySelector('#home .hseg button[data-tab="notebook"]'),n=nbItems().length;
-  if(b)b.textContent='Notebook'+(n?' · '+n:'');
-}
+/* after saving from a note: repaint its bands, without rebuilding the note under your finger */
+function nlRefresh(){nlPaint()}
 /* --- the bar --- */
 function edInList(s){const li=ED.pm.schema.nodes.list_item,$f=s.selection.$from;for(let d=$f.depth;d>0;d--)if($f.node(d).type===li)return true;return false}
 function edBlock(s){const x=s.selection.$from.parent;return x.type===ED.pm.schema.nodes.heading?'h'+x.attrs.level:'p'}
