@@ -373,6 +373,9 @@ body.focuson #immExit{visibility:hidden}
 .nbt span{background:linear-gradient(transparent 76%,rgb(var(--vc) / var(--va)) 76%,rgb(var(--vc) / var(--va)) 92%,transparent 92%);-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .nbm{font-size:14px;color:var(--text);opacity:.82}
 /* the sentence it was saved from, kept for when its reading is gone */
+.nbfil{display:flex;flex-direction:column;gap:8px}
+.txalso{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted);margin:-2px 0 2px}
+.txalso b{color:var(--text);font-weight:600}
 .nbctx{font-family:var(--read);font-size:14px;line-height:1.5;color:var(--muted);font-style:italic}
 .nbctx mark{background:none;color:var(--text);font-style:normal;font-weight:600}
 .nbsrc{align-self:flex-start;font-size:12px;color:var(--muted);padding:0;border:0;background:none;font:inherit;font-size:12px;text-align:left}
@@ -775,6 +778,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <button class="jump" id="jump" type="button" hidden></button>
 <div class="txpop" id="txPop" role="dialog" aria-label="Meaning" hidden>
   <div class="txsel" id="txSel"></div>
+  <div class="txalso" id="txAlso" hidden></div>
   <div class="txlab" id="txSugLab">Suggested</div>
   <div class="txsug" id="txSug"></div>
   <label class="txlab" for="txIn">Your meaning</label>
@@ -863,7 +867,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.37.0';
+const VERSION='2.37.1';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1324,7 +1328,7 @@ function renderHome(){
     const b=el('button','primary','Open Settings');b.type='button';b.style.alignSelf='flex-start';b.addEventListener('click',openSettings);
     c.appendChild(b);h.appendChild(c);
   }
-  const nVoc=nbKeys().length,nLex=LEX.notes.length;
+  const nVoc=nbItems().length,nLex=LEX.notes.length;
   {
     /* three halves of the same home, always in sight: the Lexicon is a way in too, even before the first reading */
     const sw=el('div','hseg');sw.setAttribute('role','group');sw.setAttribute('aria-label','Library, Notebook or Lexicon');
@@ -1364,9 +1368,22 @@ const homeTab=()=>settings.homeTab==='notebook'||settings.homeTab==='lexicon'?se
    so deleting a reading can't leave a broken link behind. */
 function vocabRe(k){return new RegExp('(?<![\\p{L}\\p{N}])'+k.split(' ').map(esc).join('\\s+')+'(?![\\p{L}\\p{N}])','iu')}
 function vocabWhere(k){const re=vocabRe(k);return byRecent(docs).filter(d=>re.test(String(d.raw||'').replace(/[’‘]/g,"'")))}
-/* The Notebook only holds what was marked in a reading. Words typed in by hand (before 2.35.0) are kept, out of sight,
-   until they find their place in the Lexicon; marked again in a reading, they become Notebook items. */
-const nbKeys=()=>Object.keys(vocab).filter(k=>vocab[k]&&vocab[k].src!=='you');
+/* 2.37.1: one bank, and each source keeps its own USE of a word: the sentence, what it means there, its colour.
+   "run" saved in a novel (correr) and in a Busuu lesson (dirigir) is one word with two uses; nobody picks one for you.
+     vocab[key] = {t, at, uses:[{id, src:{kind:'doc'|'note', id, title}|null, s, m, c, at}]}
+   Where a use came from is kept as a snapshot (src + its sentence), so deleting the source never loses it. */
+const vUses=k=>{const v=vocab[k];return v&&Array.isArray(v.uses)?v.uses:[]};
+const vUseId=(k,id)=>vUses(k).find(u=>u.id===id)||null;
+const vUseFor=(k,srcId)=>srcId?vUses(k).find(u=>u.src&&u.src.id===srcId)||null:null;
+const vLatest=k=>vUses(k).reduce((a,u)=>!a||(u.at||0)>(a.at||0)?u:a,null);
+/* in a reading, the word wears the use saved there; anywhere else, the latest one */
+function vUseHere(k){const d=P&&P.doc;if(d&&d.useId){const u=vUseId(k,d.useId);if(u)return u}return vUseFor(k,d&&d.id)||vLatest(k)}
+const vUid=()=>'u'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+/* every use is one card in the Notebook */
+const nbItems=()=>Object.keys(vocab).flatMap(k=>vUses(k).map(u=>({k,u})));
+const nbOrigin=u=>u.src&&u.src.kind==='note'?'lexicon':u.src&&u.src.kind==='doc'?'library':'none';
+/* a note's place, the way the Lexicon shows it: Busuu › Lesson 4 */
+function noteTitle(n){const f=n.folder&&lxFolder(n.folder);return (f?f.name+' › ':'')+n.title}
 /* A snapshot of where it was saved: the sentence (two, if it crosses one) and the reading's title.
    The live link still comes from the readings; the snapshot is only used once that reading is gone or no longer has it. */
 function ctxIn(d,k){
@@ -1377,12 +1394,24 @@ function ctxIn(d,k){
   for(const ss of bl)for(let i=0;i+1<ss.length;i++){const x=ss[i]+' '+ss[i+1];if(re.test(n(x)))return x}
   return null;
 }
-/* 2.35.0: what is still in a reading takes its snapshot now; what isn't anywhere any more stays without one */
-function snapVocab(){
-  let ch=false;
-  Object.entries(vocab).forEach(([k,v])=>{if(!v||v.ctx||v.src==='you')return;
-    for(const d of vocabWhere(k)){const s=ctxIn(d,k);if(s){v.ctx={id:d.id,title:d.title,s};ch=true;break}}});
-  if(ch)save('lexiflow.vocab',vocab);
+/* 2.37.1: every saved item becomes a word with one use, nothing lost.
+   - marked in a reading: that reading and its sentence (the 2.35 snapshot, or found now if it is still there)
+   - typed in by hand, without any source: a line in the Lexicon note "Loose words", which becomes its source */
+function migrateVocab(){
+  const old=Object.entries(vocab).filter(([k,v])=>v&&!Array.isArray(v.uses));if(!old.length)return;
+  let loose=null;const lines=[];
+  old.forEach(([k,v])=>{
+    const u={id:vUid(),src:null,s:null,m:v.m||'',c:VCOL.includes(v.c)?v.c:'coral',at:v.at||Date.now()};
+    if(v.src==='you'){
+      if(!loose){loose=LEX.notes.find(n=>n.loose)||null;if(!loose){loose={id:lxId('n'),title:'Loose words',folder:null,pin:0,at:Date.now(),md:'',loose:1};LEX.notes.push(loose)}}
+      const line=(v.t||k)+(v.m?' — '+v.m:'');lines.push('- '+line.replace(/([*_\\`\[\]#])/g,'\\$1'));
+      u.src={kind:'note',id:loose.id,title:loose.title};u.s=line;
+    }else if(v.ctx){u.src={kind:'doc',id:v.ctx.id,title:v.ctx.title};u.s=v.ctx.s}
+    else for(const d of vocabWhere(k)){const x=ctxIn(d,k);if(x){u.src={kind:'doc',id:d.id,title:d.title};u.s=x;break}}
+    vocab[k]={t:v.t||k,at:u.at,uses:[u]};
+  });
+  if(loose&&lines.length){loose.md=((loose.md||'').replace(/\s+$/,'')+(loose.md?'\n':'')+lines.join('\n')).trim();loose.at=Date.now();saveLex()}
+  save('lexiflow.vocab',vocab);
 }
 function ctxLine(k,s){
   const line=el('div','nbctx'),m=vocabRe(k).exec(String(s).replace(/[’‘]/g,"'"));
@@ -1390,62 +1419,82 @@ function ctxLine(k,s){
   line.append(document.createTextNode(s.slice(0,m.index)),el('mark',null,s.slice(m.index,m.index+m[0].length)),document.createTextNode(s.slice(m.index+m[0].length)));
   return line;
 }
-let nbFilter='all';
+/* two rows, both always in sight: where it came from, and what it is. Both remember where you left them. */
 function renderNotebook(h){
-  const keys=nbKeys(),words=keys.filter(k=>!isPhrase(k)).length,phr=keys.length-words;
-  if(!keys.length){
+  const items=nbItems();
+  if(!items.length){
     h.appendChild(el('h1',null,'Your Notebook is empty.'));
     h.appendChild(el('p','muted','Hold a word while you read, or drag across a phrase, and save what it means to you. It lands here.'));
     return;
   }
-  const ch=el('div','chips');
-  [['all','All'],['words','Words '+words],['phrases','Phrases '+phr]].forEach(([k,l])=>{const b=el('button','chip',l);b.type='button';b.setAttribute('aria-pressed',String(nbFilter===k));
-    b.addEventListener('click',()=>{nbFilter=k;renderHome()});ch.appendChild(b)});
-  h.appendChild(ch);
-  const shown=keys.filter(k=>nbFilter==='all'||(nbFilter==='phrases')===isPhrase(k));
-  if(!shown.length){h.appendChild(el('p','muted',nbFilter==='phrases'?'No phrases yet. Drag across a few words while you read to save one.':'No single words yet.'));return}
+  const org=['all','library','lexicon'].includes(settings.nbOrigin)?settings.nbOrigin:'all';
+  const typ=['all','words','phrases'].includes(settings.nbType)?settings.nbType:'all';
+  const inOrg=items.filter(x=>org==='all'||nbOrigin(x.u)===org);
+  const nLib=items.filter(x=>nbOrigin(x.u)==='library').length,nLex=items.filter(x=>nbOrigin(x.u)==='lexicon').length;
+  const words=inOrg.filter(x=>!isPhrase(x.k)).length,phr=inOrg.length-words;
+  const row=(defs,cur,key)=>{const ch=el('div','chips');ch.setAttribute('role','group');
+    defs.forEach(([k,l])=>{const b=el('button','chip',l);b.type='button';b.setAttribute('aria-pressed',String(cur===k));
+      b.addEventListener('click',()=>{if(settings[key]===k)return;settings[key]=k;saveSettings();renderHome()});ch.appendChild(b)});return ch};
+  const fil=el('div','nbfil');
+  const r1=row([['all','All'],['library','Library '+nLib],['lexicon','Lexicon '+nLex]],org,'nbOrigin');r1.setAttribute('aria-label','Where it came from');
+  const r2=row([['all','All'],['words','Words '+words],['phrases','Phrases '+phr]],typ,'nbType');r2.setAttribute('aria-label','Words or phrases');
+  fil.append(r1,r2);h.appendChild(fil);
+  const shown=inOrg.filter(x=>typ==='all'||(typ==='phrases')===isPhrase(x.k));
+  if(!shown.length){h.appendChild(el('p','muted',typ==='phrases'?'No phrases here yet. Drag across a few words while you read to save one.':typ==='words'?'No single words here yet.':org==='lexicon'?'Nothing saved from your Lexicon notes yet.':'Nothing saved from your readings yet.'));return}
   const st=el('div','stack');st.style.gap='10px';st.style.paddingBottom='24px';
   VCOL.forEach(c=>{
-    const list=shown.filter(k=>vColor(k)===c).sort((a,b)=>(vocab[b].at||0)-(vocab[a].at||0));if(!list.length)return;
+    const list=shown.filter(x=>vColor(x.k,x.u)===c).sort((a,b)=>(b.u.at||0)-(a.u.at||0));if(!list.length)return;
     const g=el('div','nbgrp vb-'+c);g.appendChild(el('i'));g.appendChild(document.createTextNode(VNAME[c]+' · '+list.length));st.appendChild(g);
-    list.forEach(k=>st.appendChild(nbCard(k)));
+    list.forEach(x=>st.appendChild(nbCard(x.k,x.u)));
   });
   h.appendChild(st);
 }
-function nbCard(k){
-  const v=vocab[k],ph=isPhrase(k),c=vColor(k);
+/* where a use lives now: its reading or note, if it still has the word; null when only the snapshot is left */
+function useLive(k,u){
+  if(!u.src)return null;const re=vocabRe(k),n=t=>String(t||'').replace(/[’‘]/g,"'");
+  if(u.src.kind==='doc'){const d=docs.find(x=>x.id===u.src.id);return d&&re.test(n(d.raw))?{title:d.title,open:()=>openAtVocab(d.id,k)}:null}
+  if(u.src.kind==='note'){const x=lxNote(u.src.id);return x&&re.test(n(x.md))?{title:noteTitle(x),open:()=>openLexNote(x.id)}:null}
+  return null;
+}
+function openLexNote(id){
+  const n=lxNote(id);if(!n)return;
+  settings.homeTab='lexicon';saveSettings();LXV.folder=n.folder||undefined;LXV.note=n.id;
+  if(view!=='home')show('home');renderHome();window.scrollTo(0,0);
+}
+function nbCard(k,u){
+  const v=vocab[k],ph=isPhrase(k),c=vColor(k,u);
   const card=el('div','nbcard vb-'+c),body=el('div','nbbody');
-  body.tabIndex=0;body.setAttribute('role','button');body.setAttribute('aria-label','Edit '+v.t);
+  body.tabIndex=0;body.setAttribute('role','button');
   const t=el('div','nbt'),sp=el('span',null,v.t);sp.style.setProperty('--va',ph?'.55':'1');t.appendChild(sp);body.appendChild(t);
-  body.appendChild(el('div','nbm',v.m));
-  const open=()=>openStudy(k);
+  body.appendChild(el('div','nbm',u.m));
+  const open=()=>openStudy(k,u);
   body.setAttribute('aria-label','Study '+v.t);
   body.addEventListener('click',e=>{if(!e.target.closest('.nbsrc'))open()});
   body.addEventListener('keydown',e=>{if(e.target===body&&(e.key==='Enter'||e.key===' ')){e.preventDefault();open()}});
-  const where=vocabWhere(k);
-  if(where.length){
+  const live=useLive(k,u);
+  if(live){
     const b=el('button','nbsrc');b.type='button';
-    b.append(el('span','nbsrct',where.length===1?'From: '+where[0].title:'In '+where.length+' readings · '+where[0].title),el('span',null,'›'));
-    b.addEventListener('click',()=>openAtVocab(where[0].id,k));body.appendChild(b);
-  }else if(v.ctx){
-    /* its reading is gone, or no longer has it: the sentence it came from stays (unless it is the sentence itself) */
-    if(normV(v.ctx.s)!==normV(v.t))body.appendChild(ctxLine(k,v.ctx.s));
-    body.appendChild(el('span','nbsrc','From: '+v.ctx.title+' · no longer in your Library'));
+    b.append(el('span','nbsrct','From: '+live.title),el('span',null,'›'));
+    b.addEventListener('click',live.open);body.appendChild(b);
+  }else if(u.src){
+    /* its source is gone, or no longer has it: the sentence it came from stays (unless it is the sentence itself) */
+    if(u.s&&normV(u.s)!==normV(v.t))body.appendChild(ctxLine(k,u.s));
+    body.appendChild(el('span','nbsrc','From: '+u.src.title+' · no longer in your '+(u.src.kind==='note'?'Lexicon':'Library')));
   }else body.appendChild(el('span','nbsrc','No source'));
   const play=el('button','nbplay');play.type='button';play.setAttribute('aria-label','Hear '+v.t);
   play.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg>';
   play.addEventListener('click',()=>hearText(v.t,play));
   const ed=el('button','nbplay nbedit');ed.type='button';ed.setAttribute('aria-label','Edit '+v.t);
   ed.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
-  ed.addEventListener('click',()=>txEdit(v.t));
+  ed.addEventListener('click',()=>txEdit(v.t,u.id));
   const side=el('div','nbside');side.append(play,ed);
   card.append(body,side);return card;
 }
 /* studying one saved item: the same reader as any reading, with that text alone. It is not a reading of the Library:
    nothing is added there, and "‹" goes back to the Notebook. */
-function openStudy(k){
+function openStudy(k,u){
   const v=vocab[k];if(!v)return;
-  openDoc({id:'nb:'+k,title:v.t,raw:v.t,temp:true,bi:0,ms:0,nb:1});
+  openDoc({id:'nb:'+k,title:v.t,raw:v.t,temp:true,bi:0,ms:0,nb:1,useId:u&&u.id});
   play();
 }
 /* the same voice as the readings; the audio is kept on the device, so hearing it again costs nothing */
@@ -3469,9 +3518,9 @@ function vocabSeg(i){
 const VCOL=['coral','miel','menta','cielo','lavanda'];
 const VNAME={coral:"Don't know it yet",miel:'Sort of',menta:'Got it',cielo:'Sky · yours',lavanda:'Lavender · yours'};
 const isPhrase=k=>/\s/.test(k);
-const vColor=k=>{const v=vocab[k];return v&&VCOL.includes(v.c)?v.c:'coral'};
+const vColor=(k,u)=>{u=u||vUseHere(k);return u&&VCOL.includes(u.c)?u.c:'coral'};
 /* before the traffic light, saved meanings had other colours: if you saved it, you didn't know it yet */
-(()=>{let ch=false;Object.values(vocab).forEach(v=>{if(v&&!VCOL.includes(v.c)){v.c='coral';ch=true}});if(ch)save('lexiflow.vocab',vocab)})();
+(()=>{let ch=false;Object.values(vocab).forEach(v=>{if(v&&!Array.isArray(v.uses)&&!VCOL.includes(v.c)){v.c='coral';ch=true}});if(ch)save('lexiflow.vocab',vocab)})();
 /* One band per line a saved item covers, drawn behind the text. Redrawn after any re-layout. */
 function lineRects(range){
   const out=[];
@@ -3611,18 +3660,24 @@ function txOpen(){
   /* the snapshot of where it is: the sentence(s) the selection touches, and the reading (not when studying a Notebook item) */
   const ss=seg.sents.filter(x=>x.s<SEL.e&&SEL.s<x.e);
   TX.ctx=P.doc&&!P.doc.temp&&ss.length?{id:P.doc.id,title:P.doc.title,s:seg.text.slice(ss[0].s,ss[ss.length-1].e).replace(/\s+/g,' ').trim()}:null;
-  const saved=vocab[TX.key];
-  $('txSel').textContent=text;$('txIn').value=saved?saved.m:'';$('txDel').hidden=!saved;
-  TX.c=saved?vColor(TX.key):'coral';paintDots();
-  $('txPop').hidden=false;TX.open=true;txPlace();
-  loadSuggestions(text,TX.run);
+  /* the use of THIS reading (or the one being studied); a word saved elsewhere starts a new use here */
+  const u=P.doc&&P.doc.useId?vUseId(TX.key,P.doc.useId):vUseFor(TX.key,TX.ctx&&TX.ctx.id);
+  txFill(text,u);
 }
-/* the same box, for something already saved, from the Notebook */
-function txEdit(text){
+/* the same box, for something already saved, from the Notebook: that one use */
+function txEdit(text,useId){
   selClear();TX.ctx=null;TX.text=text;TX.key=normV(text);TX.run++;TX.was=false;
-  const saved=vocab[TX.key];
-  $('txSel').textContent=text;$('txIn').value=saved?saved.m:'';$('txDel').hidden=!saved;
-  TX.c=saved?vColor(TX.key):'coral';paintDots();
+  txFill(text,useId?vUseId(TX.key,useId):vLatest(TX.key));
+}
+function txFill(text,u){
+  TX.useId=u?u.id:null;
+  $('txSel').textContent=text;$('txIn').value=u?u.m:'';$('txDel').hidden=!u;
+  TX.c=u&&VCOL.includes(u.c)?u.c:'coral';paintDots();
+  /* what it already means elsewhere, in small: nothing is overwritten, you see what you had */
+  const also=$('txAlso');also.textContent='';
+  vUses(TX.key).filter(x=>!u||x.id!==u.id).sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,3).forEach(x=>{
+    const r=el('div');r.append(document.createTextNode('Also saved: '),el('b',null,x.m||'—'),document.createTextNode(x.src?' · '+x.src.title:''));also.appendChild(r)});
+  also.hidden=!also.firstChild;
   $('txPop').hidden=false;TX.open=true;txPlace();
   loadSuggestions(text,TX.run);
 }
@@ -3647,19 +3702,22 @@ function txClose(quiet){
 }
 $('txSave').addEventListener('click',()=>{
   const m=$('txIn').value.trim();
-  const old=vocab[TX.key];
   if(m){
-    const v=Object.assign({},old,{t:old&&old.t||TX.text,m,c:TX.c,at:old&&old.at||Date.now()});
-    /* saved from a reading: its snapshot is where it is now, and a word once typed in by hand joins the Notebook */
-    if(TX.ctx){v.ctx=TX.ctx;delete v.src}
-    vocab[TX.key]=v;
-  }else delete vocab[TX.key];
+    let v=vocab[TX.key];if(!v)v=vocab[TX.key]={t:TX.text,at:Date.now(),uses:[]};
+    let u=TX.useId&&vUseId(TX.key,TX.useId);
+    if(u){u.m=m;u.c=TX.c;
+      /* saved again in its own reading: the snapshot follows where the word is now */
+      if(TX.ctx&&u.src&&u.src.id===TX.ctx.id){u.s=TX.ctx.s;u.src.title=TX.ctx.title}}
+    else v.uses.push({id:vUid(),src:TX.ctx?{kind:'doc',id:TX.ctx.id,title:TX.ctx.title}:null,s:TX.ctx?TX.ctx.s:null,m,c:TX.c,at:Date.now()});
+  }else txDropUse();
   txClose();vocabChanged();
 });
 function paintDots(){$('txDots').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.c===TX.c)));$('txDName').textContent=VNAME[TX.c]||''}
 $('txDots').addEventListener('click',e=>{const b=e.target.closest('button[data-c]');if(!b)return;TX.c=b.dataset.c;paintDots()});
 $('txIn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('txSave').click()}});
-$('txDel').addEventListener('click',()=>{delete vocab[TX.key];txClose();vocabChanged()});
+/* removing takes away this use only; the word goes when it has no use left */
+function txDropUse(){const v=vocab[TX.key];if(!v||!TX.useId)return;v.uses=v.uses.filter(u=>u.id!==TX.useId);if(!v.uses.length)delete vocab[TX.key]}
+$('txDel').addEventListener('click',()=>{txDropUse();txClose();vocabChanged()});
 $('txCopy').addEventListener('click',()=>{try{navigator.clipboard.writeText(TX.text)}catch(e){}});
 $('txHear').addEventListener('click',async()=>{
   if(!TX.text)return;
@@ -3676,9 +3734,9 @@ if(window.visualViewport)visualViewport.addEventListener('resize',()=>{if(TX.ope
 const vOrder=(a,b)=>a.s-b.s||(b.e-b.s)-(a.e-a.s);
 function tipFill(list){
   const tip=$('vTip');tip.textContent='';
-  list.forEach(f=>{const v=vocab[f.k];if(!v)return;
-    const row=el('div','vrow');row.appendChild(el('i','vsw vb-'+vColor(f.k)));
-    row.appendChild(el('span','vmean',v.m));tip.appendChild(row)});
+  list.forEach(f=>{const u=vUseHere(f.k);if(!u)return;
+    const row=el('div','vrow');row.appendChild(el('i','vsw vb-'+vColor(f.k,u)));
+    row.appendChild(el('span','vmean',u.m));tip.appendChild(row)});
   tip.hidden=!tip.firstChild;return !tip.hidden;
 }
 /* The box sits over the saved word (its point aims at it) and above the sentence being read,
@@ -4025,7 +4083,7 @@ $('version').textContent='LexiFlow '+VERSION;
 window.addEventListener('online',()=>{if(view==='reader')note('')});
 window.addEventListener('offline',()=>{if(view==='reader')note('You are offline. Saved parts still play.')});
 
-joinSplitBooks();snapVocab();
+joinSplitBooks();migrateVocab();
 renderHome();show('home');takeShare();
 if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)){
   window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
