@@ -377,7 +377,9 @@ body.focuson #immExit{visibility:hidden}
 .nbgap{flex:1 0 8px}
 .nbcaret{margin-left:4px;font-size:11px;opacity:.7}
 .nbcount{margin:2px 0 -4px}
-.txnb{align-self:flex-start;background:none;border:0;padding:2px 0;margin:-2px 0 2px;color:var(--accent);font:inherit;font-size:12px;font-weight:600;display:flex;gap:4px}
+.linkbtn.txnb{color:var(--accent);display:inline-flex;gap:4px;white-space:nowrap;margin:0 12px 0 6px}
+button.txalsoln{display:block;background:none;border:0;padding:1px 0;font:inherit;color:inherit;text-align:left}
+button.txalsoln .txgo{color:var(--accent);font-weight:600}
 .nbcard.nbhere{animation:nbhere 1.6s ease-out}
 @keyframes nbhere{0%,35%{box-shadow:0 0 0 2px var(--accent)}100%{box-shadow:0 0 0 2px transparent}}
 .txalso{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted);margin:-2px 0 2px}
@@ -785,7 +787,6 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <div class="txpop" id="txPop" role="dialog" aria-label="Meaning" hidden>
   <div class="txsel" id="txSel"></div>
   <div class="txalso" id="txAlso" hidden></div>
-  <button class="txnb" id="txNb" type="button" hidden>See in Notebook <span aria-hidden="true">›</span></button>
   <div class="txlab" id="txSugLab">Suggested</div>
   <div class="txsug" id="txSug"></div>
   <label class="txlab" for="txIn">Your meaning</label>
@@ -796,6 +797,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
     <span class="txacts">
       <button class="iconbtn" id="txHear" type="button" aria-label="Hear it" title="Hear it"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
       <button class="iconbtn" id="txCopy" type="button" aria-label="Copy" title="Copy"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+      <button class="linkbtn txnb" id="txNb" type="button" hidden>Notebook <span aria-hidden="true">›</span></button>
       <button class="linkbtn" id="txDel" type="button" hidden>Remove</button>
     </span>
     <button class="primary" id="txSave" type="button">Save</button>
@@ -874,7 +876,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.37.6';
+const VERSION='2.37.7';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1431,6 +1433,11 @@ function mergeVocabKeys(){
       w.at=Math.min(w.at||Date.now(),v.at||Date.now())}
     else vocab[nk]={t,at:v.at,uses:v.uses};
     delete vocab[k]});
+  /* one use per source: two uses of the same reading or note keep the newest (2.37.7) */
+  Object.keys(vocab).forEach(k=>{const v=vocab[k];if(!v||!Array.isArray(v.uses))return;
+    const seen=new Map();v.uses.forEach(u=>{if(!u.src)return;const id=u.src.kind+':'+u.src.id,o=seen.get(id);if(!o||(u.at||0)>(o.at||0))seen.set(id,u)});
+    const keep=v.uses.filter(u=>!u.src||seen.get(u.src.kind+':'+u.src.id)===u);
+    if(keep.length!==v.uses.length){v.uses=keep;ch=true}});
   if(ch)save('lexiflow.vocab',vocab);
 }
 function ctxLine(k,s){
@@ -3819,7 +3826,10 @@ function txFill(text,u){
   /* what it already means elsewhere, in small: nothing is overwritten, you see what you had */
   const also=$('txAlso');also.textContent='';
   vUses(TX.key).filter(x=>!u||x.id!==u.id).sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,3).forEach(x=>{
-    const r=el('div');r.append(document.createTextNode('Also saved: '),el('b',null,x.m||'—'),document.createTextNode(x.src?' · '+x.src.title:''));also.appendChild(r)});
+    /* every word that glows leads to its card: a line saved elsewhere opens that card */
+    const r=el('button','txalsoln');r.type='button';
+    r.append(document.createTextNode('Also saved: '),el('b',null,x.m||'—'),document.createTextNode(x.src?' · '+x.src.title+' ':' '),el('span','txgo','›'));
+    r.addEventListener('click',()=>{txClose(true);selClear();openCard(x.id)});also.appendChild(r)});
   also.hidden=!also.firstChild;
   $('txPop').hidden=false;TX.open=true;txPlace();
   loadSuggestions(text,TX.run);
