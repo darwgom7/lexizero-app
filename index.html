@@ -401,6 +401,40 @@ button.nbsrc{color:var(--accent);font-weight:600;display:flex;gap:4px;max-width:
 .lxacts{display:flex;justify-content:flex-end;gap:10px}
 /* until the editor arrives, the Lexicon's words don't open the phone's own selection menu */
 #home.lxv .lxname,#home.lxv .lxmeta,#home.lxv h1,#home.lxv p{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+/* ---------- Edi: a Lexicon note, read or written ---------- */
+.lxtools{display:flex;align-items:center;gap:6px}
+.edmode{border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--text);font:600 14px var(--ui);padding:7px 16px}
+.edmode[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.lxnote{padding-bottom:120px}
+.lxnote .ProseMirror{outline:none;min-height:40vh;font-family:var(--read);font-size:calc(19px * var(--fs,1));line-height:1.7;color:var(--text);white-space:pre-wrap;word-wrap:break-word;caret-color:var(--accent)}
+.lxnote .ProseMirror p{margin:0 0 .7em}
+.lxnote .ProseMirror h1{font:700 26px/1.25 var(--ui);margin:.6em 0 .4em}
+.lxnote .ProseMirror h2{font:700 21px/1.3 var(--ui);margin:.8em 0 .35em}
+.lxnote .ProseMirror h3{font:700 17px/1.35 var(--ui);margin:.8em 0 .3em;color:var(--accent)}
+.lxnote .ProseMirror ul,.lxnote .ProseMirror ol{margin:0 0 .7em;padding-left:1.3em}
+.lxnote .ProseMirror li p{margin:0 0 .25em}
+.lxnote .ProseMirror strong{font-weight:700}
+.lxnote .ProseMirror p.edempty::before{content:'Start writing…';color:var(--muted);position:absolute;pointer-events:none}
+/* reading: the long-press belongs to Lexi, never to the phone's menu */
+.lxnote:not(.editing) .ProseMirror{caret-color:transparent}
+#home.lxv .lxnote.editing .ProseMirror,#home.lxv .lxnote.editing .ProseMirror *{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.edstart{background:none;border:0;padding:0;color:var(--accent);font:inherit;font-family:var(--read);font-size:18px;text-decoration:underline;text-underline-offset:4px}
+/* the bar sits on the phone's keyboard: the page shrinks above it (interactive-widget=resizes-content) */
+.edbar{position:fixed;left:0;right:0;bottom:0;z-index:30;height:52px;display:none;align-items:center;gap:5px;padding:0 8px;background:var(--card);border-top:1px solid var(--line)}
+.edbar.on{display:flex}
+.edbar button{flex:1 1 0;min-width:0;height:36px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:10px;padding:0 6px;font:600 13.5px var(--ui)}
+.edbar button[data-k="in"],.edbar button[data-k="out"]{flex:none;width:38px;padding:0}
+.edbar button[aria-pressed="true"]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.edbar button:disabled{opacity:.35}
+.edbar button svg{display:block}
+.edbar .caret{font-size:10px;margin-left:3px;opacity:.7}
+.edbar .sep{flex:none;width:1px;height:22px;background:var(--line);margin:0 2px}
+.edpop{position:fixed;z-index:31;bottom:58px;min-width:180px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:2px}
+.edpop[hidden]{display:none}
+.edpop button{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:44px;border:0;border-radius:10px;background:none;color:var(--text);padding:0 12px;text-align:left;font-family:var(--ui)}
+.edpop button[aria-checked="true"]{background:var(--bg)}
+.edpop button[aria-checked="true"]::after{content:'✓';color:var(--accent);font-size:15px;font-weight:700}
+.edpop .h1{font-size:21px;font-weight:700}.edpop .h2{font-size:17px;font-weight:700}.edpop .h3{font-size:15px;font-weight:700;color:var(--accent)}.edpop .p{font:16px var(--read)}
 /* asking for a name, the sheet fades in where it will stay: only the keyboard moves, so the two never race */
 #lxSheet.fade{transform:none;opacity:0;transition:opacity .16s ease}
 #lxSheet.fade.open{opacity:1}
@@ -757,6 +791,23 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
   </div>
 </div>
 <div class="vtip" id="vTip" role="status" hidden></div>
+<div class="edbar" id="edBar" role="toolbar" aria-label="Format">
+  <button type="button" data-k="undo" aria-label="Undo"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+  <button type="button" data-k="redo" aria-label="Redo"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+  <span class="sep"></span>
+  <button type="button" data-k="bold" aria-label="Bold"><b>B</b></button>
+  <button type="button" data-k="h" aria-label="Headings" aria-haspopup="true" aria-expanded="false">H<span class="caret">▾</span></button>
+  <span class="sep"></span>
+  <button type="button" data-k="in" aria-label="Indent"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 6H11"/><path d="M21 12H11"/><path d="M21 18H11"/><path d="m3 8 4 4-4 4"/></svg></button>
+  <button type="button" data-k="out" aria-label="Outdent"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 6H11"/><path d="M21 12H11"/><path d="M21 18H11"/><path d="m7 8-4 4 4 4"/></svg></button>
+</div>
+<!-- the H family: each choice shows how it will look -->
+<div class="edpop" id="edPop" role="menu" aria-label="Headings" hidden>
+  <button type="button" role="menuitemradio" data-k="h1" class="h1">Title</button>
+  <button type="button" role="menuitemradio" data-k="h2" class="h2">Subtitle</button>
+  <button type="button" role="menuitemradio" data-k="h3" class="h3">Lesson</button>
+  <button type="button" role="menuitemradio" data-k="p" class="p">Normal</button>
+</div>
 <div class="scrim" id="lxScrim" hidden></div>
 <div class="sheet" id="lxSheet" role="dialog" aria-modal="true" aria-labelledby="lxHead" hidden>
   <div class="in" style="gap:12px">
@@ -812,7 +863,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.36.2';
+const VERSION='2.37.0';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1264,6 +1315,7 @@ function renderCollection(h){
 }
 
 function renderHome(){
+  edUnmount();
   const h=$('home');h.textContent='';h.classList.toggle('lxv',homeTab()==='lexicon');
   if(!hasKey()){
     const c=el('div','card col');
@@ -1491,12 +1543,17 @@ function renderLexNote(h){
   const n=lxNote(LXV.note),f=n.folder&&lxFolder(n.folder);
   const top=el('div','lxhead');
   const back=el('button','linkbtn','‹ '+(f?f.name:'Lexicon'));back.type='button';back.addEventListener('click',()=>{LXV.note=null;LXV.folder=f?f.id:undefined;renderHome()});
-  top.append(back,lxMoreBtn('Note options',()=>lxNoteMenu(n)));h.appendChild(top);
+  const tools=el('div','lxtools');
+  const mode=el('button','edmode','Edit');mode.type='button';mode.id='edMode';mode.setAttribute('aria-pressed','false');
+  mode.addEventListener('click',()=>edSetMode(!ED.editing));
+  tools.append(mode,lxMoreBtn('Note options',()=>{if(ED.editing)edSetMode(false);lxNoteMenu(n)}));
+  top.append(back,tools);h.appendChild(top);
   const hd=el('div','stack');hd.style.gap='4px';
   hd.appendChild(el('h1',null,n.title));
   hd.appendChild(el('p','muted small',(f?f.name:'Loose note')+(n.pin?' · Pinned':'')));
   h.appendChild(hd);
-  h.appendChild(el('p','muted','The editor comes in the next version. For now a note keeps its title and its place.'));
+  const box=el('div','lxnote');box.id='edBox';h.appendChild(box);
+  edMount(n,box);
 }
 function lxNoteMenu(n){
   lxAsk(n.title,[
@@ -1512,6 +1569,160 @@ function lxMove(n,id){if((n.folder||null)===id)return;n.folder=id;n.at=Date.now(
 function lxNewNote(folder){
   lxName('New note','',title=>{const n={id:lxId('n'),title,folder,pin:0,at:Date.now()};LEX.notes.push(n);saveLex();LXV.note=n.id;renderHome();window.scrollTo(0,0)});
 }
+/* ---------- Edi: the editor inside a Lexicon note ----------
+   ProseMirror lives in pm.js, loaded the first time a note opens (and kept by the service worker for
+   offline). A note opens to READ: the long-press belongs to Lexi, not to the phone's menu. "Edit" turns
+   it into a page you write on, with the bar on the keyboard; "Done" (or back) returns to reading.
+   What is written is saved as Markdown in the note (n.md), a moment after you stop typing. */
+const ED={view:null,note:null,editing:false,timer:0,pm:null,been:false};
+let edLoading=null;
+function edLoad(){
+  if(window.PM)return Promise.resolve(window.PM);
+  if(!edLoading)edLoading=new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='pm.js';sc.onload=()=>ok(window.PM);sc.onerror=()=>{edLoading=null;no(new Error('pm'))};document.head.appendChild(sc)});
+  return edLoading;
+}
+/* only what the reader knows how to show: titles (3 levels), text, bold, bullet and numbered lists.
+   A paste from Busuu or the web is read through this, so images, links, colours, tables or quotes
+   melt into plain text instead of sneaking in. */
+function edKit(PM){
+  if(ED.pm)return ED.pm;
+  const {Schema}=PM.model,{defaultMarkdownParser:mdBase,defaultMarkdownSerializer:base,MarkdownSerializer,MarkdownParser}=PM.markdown;
+  const schema=new Schema({
+    nodes:{
+      doc:{content:'block+'},
+      paragraph:{content:'inline*',group:'block',parseDOM:[{tag:'p'},{tag:'div',priority:10},{tag:'blockquote'},{tag:'pre',preserveWhitespace:'full'},{tag:'td'},{tag:'th'}],toDOM:()=>['p',0]},
+      heading:{attrs:{level:{default:1}},content:'inline*',group:'block',defining:true,parseDOM:[1,2,3,4,5,6].map(k=>({tag:'h'+k,attrs:{level:Math.min(k,3)}})),toDOM:x=>['h'+x.attrs.level,0]},
+      bullet_list:{content:'list_item+',group:'block',attrs:{tight:{default:true}},parseDOM:[{tag:'ul'}],toDOM:()=>['ul',0]},
+      ordered_list:{content:'list_item+',group:'block',attrs:{order:{default:1},tight:{default:true}},parseDOM:[{tag:'ol',getAttrs:d=>({order:d.hasAttribute('start')?+d.getAttribute('start'):1})}],toDOM:x=>x.attrs.order==1?['ol',0]:['ol',{start:x.attrs.order},0]},
+      list_item:{content:'paragraph block*',defining:true,parseDOM:[{tag:'li'}],toDOM:()=>['li',0]},
+      text:{group:'inline'},
+      hard_break:{inline:true,group:'inline',selectable:false,parseDOM:[{tag:'br'}],toDOM:()=>['br']}
+    },
+    marks:{strong:{parseDOM:[{tag:'strong'},{tag:'b',getAttrs:x=>x.style.fontWeight!='normal'&&null},{style:'font-weight',getAttrs:v=>/^(bold(er)?|[5-9]\d{2,})$/.test(v)&&null}],toDOM:()=>['strong',0]}}
+  });
+  const T={tight:true};
+  const parser=new MarkdownParser(schema,mdBase.tokenizer,{
+    paragraph:{block:'paragraph'},heading:{block:'heading',getAttrs:t=>({level:Math.min(+t.tag.slice(1),3)})},
+    bullet_list:{block:'bullet_list',getAttrs:()=>T},ordered_list:{block:'ordered_list',getAttrs:t=>({order:+t.attrGet('start')||1,tight:true})},
+    list_item:{block:'list_item'},hardbreak:{node:'hard_break'},strong:{mark:'strong'},
+    /* anything else Markdown can say keeps its words and loses its shape */
+    blockquote:{ignore:true},code_block:{block:'paragraph',noCloseToken:true},fence:{block:'paragraph',noCloseToken:true},
+    hr:{ignore:true,noCloseToken:true},image:{ignore:true,noCloseToken:true},em:{ignore:true},s:{ignore:true},link:{ignore:true},code_inline:{ignore:true,noCloseToken:true}
+  });
+  /* Markdown as people write it: "- " bullets, lists kept tight */
+  const ser=new MarkdownSerializer({paragraph:base.nodes.paragraph,heading:base.nodes.heading,list_item:base.nodes.list_item,ordered_list:base.nodes.ordered_list,hard_break:base.nodes.hard_break,text:base.nodes.text,
+    bullet_list(st,node){st.renderList(node,'  ',()=>'- ')}},{strong:base.marks.strong});
+  return ED.pm={PM,schema,parser,ser,T};
+}
+function edMount(n,box){
+  ED.note=n.id;ED.editing=false;ED.been=false;
+  box.appendChild(el('p','muted small','Opening…'));
+  edLoad().then(PM=>{
+    if(ED.note!==n.id||!box.isConnected)return;
+    const K=edKit(PM),{EditorState,Plugin}=PM.state,{EditorView,Decoration,DecorationSet}=PM.view;
+    const {baseKeymap,toggleMark}=PM.commands,{sinkListItem,liftListItem,splitListItem}=PM.list,{history,undo,redo}=PM.history,{keymap}=PM.keymap;
+    const {inputRules,textblockTypeInputRule,wrappingInputRule}=PM.inputrules,li=K.schema.nodes.list_item;
+    let doc;try{doc=K.parser.parse(n.md||'')}catch(e){doc=null}
+    if(!doc||!doc.childCount)doc=K.schema.node('doc',null,[K.schema.node('paragraph')]);
+    const hint=new Plugin({props:{decorations(s){const d=s.doc;if(ED.editing&&d.childCount===1&&d.firstChild.isTextblock&&!d.firstChild.content.size)return DecorationSet.create(d,[Decoration.node(0,d.firstChild.nodeSize,{class:'edempty'})]);return null}}});
+    /* Enter on an empty list item steps out of the list, one level at a time */
+    const enter=(s,d)=>{const $f=s.selection.$from;if(s.selection.empty&&!$f.parent.content.size&&$f.depth>=2&&$f.node(-1).type===li)return liftListItem(li)(s,d);return splitListItem(li)(s,d)};
+    box.textContent='';
+    const host=el('div');box.appendChild(host);
+    ED.view=new EditorView(host,{
+      state:EditorState.create({doc,plugins:[
+        inputRules({rules:[textblockTypeInputRule(/^(#{1,3})\s$/,K.schema.nodes.heading,m=>({level:m[1].length})),wrappingInputRule(/^\s*[-*]\s$/,K.schema.nodes.bullet_list,K.T)]}),
+        hint,history(),
+        keymap({'Mod-b':toggleMark(K.schema.marks.strong),'Mod-z':undo,'Mod-y':redo,'Shift-Mod-z':redo,'Enter':enter,'Tab':sinkListItem(li),'Shift-Tab':liftListItem(li)}),
+        keymap(baseKeymap)]}),
+      editable:()=>ED.editing,
+      scrollMargin:{top:20,bottom:80,left:0,right:0},
+      dispatchTransaction(tr){
+        const v=ED.view;if(!v)return;v.updateState(v.state.apply(tr));
+        if(tr.docChanged){clearTimeout(ED.timer);ED.timer=setTimeout(edFlush,500)}
+        edPaint();
+      }
+    });
+    const dom=ED.view.dom;
+    dom.addEventListener('focus',()=>{if(ED.editing){$('edBar').classList.add('on');edPaint()}});
+    dom.addEventListener('blur',()=>setTimeout(()=>{if(ED.view&&!ED.view.hasFocus()){$('edBar').classList.remove('on');edCloseH()}},120));
+    dom.addEventListener('pointerdown',edCloseH);
+    /* reading: no phone menu on a long-press (Lexi takes it in 2.37.2) */
+    dom.addEventListener('contextmenu',e=>{if(!ED.editing)e.preventDefault()});
+    edStartLine();
+  }).catch(()=>{if(box.isConnected){box.textContent='';box.appendChild(el('p','muted','The editor could not load. Check the connection and open the note again.'))}});
+}
+/* an empty note says how to start, and the words themselves start it (like UpNote's hint) */
+function edStartLine(){
+  const box=$('edBox');if(!box||!ED.view)return;
+  const old=box.querySelector('.edstart');if(old)old.remove();
+  const d=ED.view.state.doc,empty=d.childCount===1&&d.firstChild.isTextblock&&!d.firstChild.content.size;
+  ED.view.dom.hidden=empty&&!ED.editing;
+  if(empty&&!ED.editing){const b=el('button','edstart','Tap to start writing');b.type='button';b.addEventListener('click',()=>edSetMode(true));box.prepend(b)}
+}
+function edSetMode(on){
+  if(!ED.view)return;
+  ED.editing=on;const box=$('edBox'),m=$('edMode');
+  if(box)box.classList.toggle('editing',on);
+  if(m){m.textContent=on?'Done':'Edit';m.setAttribute('aria-pressed',String(on))}
+  ED.view.setProps({});edStartLine();
+  if(on){
+    ED.view.focus();
+    /* first time in: the caret waits at the end, ready to keep writing */
+    if(!ED.been){ED.been=true;const {Selection}=ED.pm.PM.state;ED.view.dispatch(ED.view.state.tr.setSelection(Selection.atEnd(ED.view.state.doc)).scrollIntoView())}
+  }else{edFlush();ED.view.dom.blur();try{getSelection().removeAllRanges()}catch(e){}$('edBar').classList.remove('on');edCloseH();edStartLine()}
+}
+function edFlush(){
+  clearTimeout(ED.timer);if(!ED.view||!ED.note)return;
+  const n=lxNote(ED.note);if(!n)return;
+  const md=ED.pm.ser.serialize(ED.view.state.doc).replace(/\s+$/,'');
+  if(md!==(n.md||'')){n.md=md;n.at=Date.now();saveLex()}
+}
+function edUnmount(){
+  if(!ED.view){ED.note=null;ED.editing=false;return}
+  edFlush();ED.view.destroy();ED.view=null;ED.note=null;ED.editing=false;
+  $('edBar').classList.remove('on');edCloseH();
+}
+/* --- the bar --- */
+function edInList(s){const li=ED.pm.schema.nodes.list_item,$f=s.selection.$from;for(let d=$f.depth;d>0;d--)if($f.node(d).type===li)return true;return false}
+function edBlock(s){const x=s.selection.$from.parent;return x.type===ED.pm.schema.nodes.heading?'h'+x.attrs.level:'p'}
+function edCmd(k){
+  const P=ED.pm.PM,S=ED.pm.schema,li=S.nodes.list_item,s=ED.view.state;
+  if(k==='undo')return P.history.undo;if(k==='redo')return P.history.redo;
+  /* bold touches only what is selected (or what you type next, with nothing selected) */
+  if(k==='bold')return P.commands.toggleMark(S.marks.strong);
+  if(k==='p')return P.commands.setBlockType(S.nodes.paragraph);
+  if(k[0]==='h'&&k.length===2)return P.commands.setBlockType(S.nodes.heading,{level:+k[1]});
+  /* → nests: a plain line becomes a list item, a list item goes one level deeper; ← brings it back */
+  if(k==='in')return edInList(s)?P.list.sinkListItem(li):P.list.wrapInList(S.nodes.bullet_list,ED.pm.T);
+  if(k==='out')return P.list.liftListItem(li);
+  return null;
+}
+function edRun(k){
+  if(!ED.view)return;
+  if(k==='h'){$('edPop').hidden?edOpenH():edCloseH();return}
+  const c=edCmd(k);if(c)c(ED.view.state,ED.view.dispatch);
+  edCloseH();ED.view.focus();
+}
+function edPaint(){
+  if(!ED.view||!ED.pm)return;
+  const s=ED.view.state,cur=edBlock(s),S=ED.pm.schema;
+  document.querySelectorAll('#edBar button').forEach(b=>{
+    const k=b.dataset.k;
+    if(k==='h'){b.setAttribute('aria-pressed',String(cur!=='p'));return}
+    const c=edCmd(k);b.disabled=!(c&&c(s));
+    if(k==='bold'){const m=S.marks.strong,{from,to,empty,$from}=s.selection;b.setAttribute('aria-pressed',String(empty?!!m.isInSet(s.storedMarks||$from.marks()):s.doc.rangeHasMark(from,to,m)))}
+  });
+  document.querySelectorAll('#edPop button').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.k===cur)));
+}
+function edOpenH(){
+  const b=document.querySelector('#edBar [data-k=h]'),r=b.getBoundingClientRect(),pop=$('edPop');
+  pop.hidden=false;const w=pop.offsetWidth;pop.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+'px';
+  b.setAttribute('aria-expanded','true');edPaint();
+}
+function edCloseH(){const p=$('edPop');if(!p)return;p.hidden=true;const b=document.querySelector('#edBar [data-k=h]');if(b)b.setAttribute('aria-expanded','false')}
+/* the bar's buttons never take the focus, or the keyboard would drop */
+['edBar','edPop'].forEach(id=>{$(id).addEventListener('pointerdown',e=>e.preventDefault());$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled)edRun(b.dataset.k)})});
 /* one sheet for every choice and every name in the Lexicon */
 const LX={open:false};
 /* the page itself shrinks above the phone's keyboard (interactive-widget=resizes-content), so a sheet at
@@ -2067,7 +2278,7 @@ audio.addEventListener('ended',()=>{
   if(shadowOn()&&SH.key&&!SH.fired){shadowFire(()=>{if(P.i<P.segs.length-1)playSeg(P.i+1,0,true);else finish()});return}
   if(P.i<P.segs.length-1)playSeg(P.i+1,0,true);else finish();
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&view==='reader')savePos()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&view==='reader')savePos();if(document.hidden)edFlush()});
 
 $('ccBtn').addEventListener('click',()=>{settings.cc=!settings.cc;saveSettings();applyCC()});
 $('ccFocus').addEventListener('click',()=>{settings.ccMode='focus';saveSettings();applyCC()});
@@ -3632,6 +3843,7 @@ $('back').addEventListener('click',()=>{renderHome();show('home')});
    While the app is anywhere but the plain Library, one spare entry waits in the browser's history: the gesture
    uses it up, goBack closes one thing, and the entry is put back if there is still somewhere to go back to. */
 function goBack(){
+  if(ED.editing){edSetMode(false);return true}
   if(TX.open){txClose();return true}
   if(RP.open){closeReaderPicker();return true}
   if(ADD.open){closeAdd();return true}

@@ -1,8 +1,8 @@
 /* LexiFlow service worker: keeps the app itself available offline.
    Saved audio lives in IndexedDB, not here. Bump VERSION on every release. */
-const VERSION = 'lexiflow-2.36.2';
+const VERSION = 'lexiflow-2.37.0';
 const SHARE = 'lexiflow-share';
-const SHELL = ['./', './index.html', './speech-sdk.js', './manifest.webmanifest',
+const SHELL = ['./', './index.html', './speech-sdk.js', './pm.js', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
