@@ -882,7 +882,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.38.3';
+const VERSION='2.38.4';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -3718,6 +3718,8 @@ function vocabSeg(i){
       while((m=re.exec(txt))){found.push({s:m.index,e:m.index+m[0].length,k});if(!m[0].length)re.lastIndex++}
     });
   }
+  /* studying a card: only that card's word wears its colour (every time it appears); the rest stays clean */
+  if(isStudy()){const sk=String(P.doc.id).slice(3);for(let j=found.length-1;j>=0;j--)if(found[j].k!==sk)found.splice(j,1)}
   /* each place the word appears wears the card of ITS sentence, if it has one; otherwise its latest card */
   const did=P.doc&&!P.doc.temp?P.doc.id:null,st=isStudy()?studyCard():null;
   found.forEach(f=>{const sn=(seg.sents||[]).find(x=>f.s<x.e&&x.s<f.e),sent=sn?seg.text.slice(sn.s,sn.e):seg.text;
