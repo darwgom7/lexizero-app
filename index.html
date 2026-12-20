@@ -377,6 +377,9 @@ body.focuson #immExit{visibility:hidden}
 .nbgap{flex:1 0 8px}
 .nbcaret{margin-left:4px;font-size:11px;opacity:.7}
 .nbcount{margin:2px 0 -4px}
+.txnb{align-self:flex-start;background:none;border:0;padding:2px 0;margin:-2px 0 2px;color:var(--accent);font:inherit;font-size:12px;font-weight:600;display:flex;gap:4px}
+.nbcard.nbhere{animation:nbhere 1.6s ease-out}
+@keyframes nbhere{0%,35%{box-shadow:0 0 0 2px var(--accent)}100%{box-shadow:0 0 0 2px transparent}}
 .txalso{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted);margin:-2px 0 2px}
 .txalso b{color:var(--text);font-weight:600}
 .nbctx{font-family:var(--read);font-size:14px;line-height:1.5;color:var(--muted);font-style:italic}
@@ -782,6 +785,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <div class="txpop" id="txPop" role="dialog" aria-label="Meaning" hidden>
   <div class="txsel" id="txSel"></div>
   <div class="txalso" id="txAlso" hidden></div>
+  <button class="txnb" id="txNb" type="button" hidden>See in Notebook <span aria-hidden="true">›</span></button>
   <div class="txlab" id="txSugLab">Suggested</div>
   <div class="txsug" id="txSug"></div>
   <label class="txlab" for="txIn">Your meaning</label>
@@ -870,7 +874,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.37.5';
+const VERSION='2.37.6';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1474,6 +1478,22 @@ function useLive(k,u){
   if(u.src.kind==='note'){const x=lxNote(u.src.id);return x&&re.test(n(x.md))?{title:noteTitle(x),open:()=>openLexNote(x.id)}:null}
   return null;
 }
+/* "See in Notebook ›": from a word saved in a reading or a note to its card.
+   The Notebook opens showing where you came from (Library or Lexicon); if Words/Phrases would hide the card, it shows All.
+   The card glows for a moment so the eye finds it. */
+function openCard(useId){
+  let k=null,u=null;
+  Object.keys(vocab).some(x=>{const f=vUses(x).find(y=>y.id===useId);if(f){k=x;u=f}return !!f});
+  if(!u)return;
+  settings.homeTab='notebook';
+  settings.nbOrigin=u.src&&u.src.kind==='note'?'lexicon':'library';
+  if(settings.nbType==='words'&&isPhrase(k)||settings.nbType==='phrases'&&!isPhrase(k))settings.nbType='all';
+  saveSettings();LXV.folder=undefined;LXV.note=null;
+  if(view!=='home')show('home');renderHome();
+  const c=document.querySelector('#home .nbcard[data-use="'+useId+'"]');
+  if(!c){window.scrollTo(0,0);return}
+  c.scrollIntoView({block:'center'});c.classList.remove('nbhere');void c.offsetWidth;c.classList.add('nbhere');
+}
 function openLexNote(id){
   const n=lxNote(id);if(!n)return;
   settings.homeTab='lexicon';saveSettings();LXV.folder=n.folder||undefined;LXV.note=n.id;
@@ -1481,7 +1501,7 @@ function openLexNote(id){
 }
 function nbCard(k,u){
   const v=vocab[k],ph=isPhrase(k),c=vColor(k,u);
-  const card=el('div','nbcard vb-'+c),body=el('div','nbbody');
+  const card=el('div','nbcard vb-'+c),body=el('div','nbbody');card.dataset.use=u.id;
   body.tabIndex=0;body.setAttribute('role','button');
   const t=el('div','nbt'),sp=el('span',null,v.t);sp.style.setProperty('--va',ph?'.55':'1');t.appendChild(sp);body.appendChild(t);
   body.appendChild(el('div','nbm',u.m));
@@ -3792,6 +3812,8 @@ function txFill(text,u){
   /* the meaning box steps aside while you edit, and comes back with the voice when the box closes */
   clearTimeout(TX.tipT);TIP.man=0;TIP.rows=[];TIP.sig='';TIP.seen.clear();$('vTip').hidden=true;
   TX.useId=u?u.id:null;
+  /* saved in this very source: the box links to its card. The link lives with the word, not with the way you came */
+  $('txNb').hidden=!(u&&u.src);
   $('txSel').textContent=text;$('txIn').value=u?u.m:'';$('txDel').hidden=!u;
   TX.c=u&&VCOL.includes(u.c)?u.c:'coral';paintDots();
   /* what it already means elsewhere, in small: nothing is overwritten, you see what you had */
@@ -3821,6 +3843,7 @@ function txClose(quiet){
   if(!quiet){selClear();if(TX.was&&view==='reader')play()}
   TX.was=false;if(view==='reader')autoTip();
 }
+$('txNb').addEventListener('click',()=>{const id=TX.useId;txClose(true);selClear();openCard(id)});
 $('txSave').addEventListener('click',()=>{
   const m=$('txIn').value.trim();
   if(m){
