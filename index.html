@@ -874,7 +874,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.38.1';
+const VERSION='2.38.2';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1207,6 +1207,8 @@ const reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: red
 let view='home';
 function show(name){
   if(view==='reader'&&name!=='reader'){pauseAudio();savePos()}
+  /* the meanings box belongs to the page it was shown on: leaving, it goes too */
+  if(name!==view||name!=='reader'){const t=$('vTip');if(t){t.hidden=true;if(typeof TIP!=='undefined'){TIP.man=0;TIP.rows=[];TIP.sig='';TIP.seen.clear()}if(typeof TX!=='undefined')clearTimeout(TX.tipT)}}
   view=name;
   if(typeof applyCC==='function'&&P&&P.segs)$('focus').hidden=!(name==='reader'&&ccFocus());
   ['home','editor','reader','settings'].forEach(n=>{$(n).hidden=n!==name});
