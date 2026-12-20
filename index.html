@@ -386,6 +386,14 @@ body.focuson #immExit{visibility:hidden}
 .txalso b{color:var(--text);font-weight:600}
 .nbctx{font-family:var(--read);font-size:14px;line-height:1.5;color:var(--muted);font-style:italic}
 .nbctx mark{background:none;color:var(--text);font-style:normal;font-weight:600}
+/* 2.38.3: inside a card's sentence, each saved word wears its colour, as in a reading; tap it for its meaning */
+.nbctx .cw{font-style:normal;color:var(--text);background:linear-gradient(transparent 80%,rgb(var(--vc)) 80%,rgb(var(--vc)) 92%,transparent 92%);-webkit-box-decoration-break:clone;box-decoration-break:clone;cursor:pointer}
+.nbctx .cw.me{font-weight:600}
+/* the Notebook is for seeing: no phone menu, no Chrome translate on the cards */
+.nbcard,.nbcard *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+/* the study board: the card's word, to hear it alone */
+.studyword{display:flex;width:fit-content;align-items:center;gap:8px;margin:0 auto 14px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;font-size:15px}
+.studyword span{background:linear-gradient(transparent 76%,rgb(var(--vc)) 76%,rgb(var(--vc)) 92%,transparent 92%)}
 .nbsrc{align-self:flex-start;font-size:12px;color:var(--muted);padding:0;border:0;background:none;font:inherit;font-size:12px;text-align:left}
 button.nbsrc{color:var(--accent);font-weight:600;display:flex;gap:4px;max-width:100%;min-width:0}
 /* a long reading title stays on one line, the arrow always shows */
@@ -874,7 +882,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.38.2';
+const VERSION='2.38.3';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1448,6 +1456,31 @@ function mergeVocabKeys(){
     if(keep.length!==v.uses.length){v.uses.filter(u=>!keep.includes(u)).forEach(u=>ARCH.push({k,t:v.t,u,at:Date.now(),why:'duplicate'}));saveArch();v.uses=v.uses.filter(u=>keep.includes(u));ch=true}});
   if(ch)save('lexiflow.vocab',vocab);
 }
+/* every saved item inside a card's sentence, each with the card of that sentence (or its latest); shortest wins where they overlap */
+function ctxItems(s,src){
+  const txt=String(s).replace(/[’‘]/g,"'"),all=[];
+  Object.keys(vocab).forEach(k=>{const re=new RegExp('(?<![\\p{L}\\p{N}])'+k.split(' ').map(esc).join('\\s+')+'(?![\\p{L}\\p{N}])','giu');let m;
+    while((m=re.exec(txt))){all.push({s:m.index,e:m.index+m[0].length,k});if(!m[0].length)re.lastIndex++}});
+  all.sort((a,b)=>(a.e-a.s)-(b.e-b.s));
+  const pick=[];all.forEach(f=>{if(!pick.some(x=>f.s<x.e&&x.s<f.e))pick.push(f)});
+  pick.forEach(f=>{f.u=(src&&vUseAt(f.k,src.id,s))||vLatest(f.k)});
+  return pick.sort((a,b)=>a.s-b.s);
+}
+function ctxCard(k,u){
+  const line=el('div','nbctx'),s=String(u.s);
+  const items=ctxItems(s,u.src);let at=0;
+  if(!items.length)return ctxLine(k,s);
+  items.forEach(f=>{
+    line.appendChild(document.createTextNode(s.slice(at,f.s)));
+    const w=el('span','cw vb-'+vColor(f.k,f.u)+(f.k===k?' me':''),s.slice(f.s,f.e));
+    w.addEventListener('click',e=>{e.stopPropagation();
+      if(!tipFill([{k:f.k,u:f.u}]))return;TIP.sig='';
+      tipPlaceAt(w.getClientRects()[0],null,false);
+      TIP.man=Date.now()+2800;clearTimeout(TX.tipT);TX.tipT=setTimeout(()=>{TIP.man=0;$('vTip').hidden=true},2800)});
+    line.appendChild(w);at=f.e});
+  line.appendChild(document.createTextNode(s.slice(at)));
+  return line;
+}
 function ctxLine(k,s){
   const line=el('div','nbctx'),m=vocabRe(k).exec(String(s).replace(/[’‘]/g,"'"));
   if(!m){line.textContent=s;return line}
@@ -1524,10 +1557,11 @@ function nbCard(k,u){
   body.appendChild(el('div','nbm',u.m));
   const open=()=>openStudy(k,u);
   body.setAttribute('aria-label','Study '+v.t);
-  body.addEventListener('click',e=>{if(!e.target.closest('.nbsrc'))open()});
+  body.addEventListener('click',e=>{if(!e.target.closest('.nbsrc')&&!e.target.closest('.cw'))open()});
   body.addEventListener('keydown',e=>{if(e.target===body&&(e.key==='Enter'||e.key===' ')){e.preventDefault();open()}});
   /* its sentence: the context, read only (not when what you saved is the sentence itself) */
-  if(u.s&&normV(u.s)!==normV(v.t))body.appendChild(ctxLine(k,u.s));
+  if(u.s&&normV(u.s)!==normV(v.t))body.appendChild(ctxCard(k,u));
+  card.addEventListener('contextmenu',e=>e.preventDefault());
   const live=useLive(k,u);
   if(live){
     const b=el('button','nbsrc');b.type='button';
@@ -1551,7 +1585,16 @@ const isStudy=()=>!!(P&&P.doc&&P.doc.temp&&/^nb:/.test(String(P.doc.id||'')));
 function studyCard(){const id=P.doc&&P.doc.useId;if(!id)return null;for(const k of Object.keys(vocab)){const u=vUseId(k,id);if(u)return u}return null}
 function openStudy(k,u){
   const v=vocab[k];if(!v)return;
-  openDoc({id:'nb:'+k,title:v.t,raw:v.t,temp:true,bi:0,ms:0,nb:1,useId:u&&u.id});
+  /* a card is a word in a sentence: the board brings the whole sentence, the word in its colour */
+  const raw=u&&u.s&&hasLetter(u.s)?u.s:v.t;
+  openDoc({id:'nb:'+k,title:v.t,raw,temp:true,bi:0,ms:0,nb:1,useId:u&&u.id});
+  if(normV(raw)!==normV(v.t)){
+    const c=el('button','studyword vb-'+vColor(k,u));c.type='button';c.setAttribute('aria-label','Hear '+v.t);
+    c.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>';
+    c.appendChild(el('span',null,v.t));
+    c.addEventListener('click',e=>{e.stopPropagation();pauseAudio();hearText(v.t,c)});
+    $('page').prepend(c);
+  }
   play();
 }
 /* the same voice as the readings; the audio is kept on the device, so hearing it again costs nothing */
