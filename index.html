@@ -874,7 +874,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.38.0';
+const VERSION='2.38.1';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1442,8 +1442,8 @@ function mergeVocabKeys(){
     delete vocab[k]});
   /* one card per source + sentence (2.38.0): two uses of the same sentence of the same source keep the newest */
   Object.keys(vocab).forEach(k=>{const v=vocab[k];if(!v||!Array.isArray(v.uses))return;
-    const keep=[];[...v.uses].sort((a,b)=>(b.at||0)-(a.at||0)).forEach(u=>{if(!u.src||!keep.some(x=>x.src&&x.src.id===u.src.id&&normV(x.s)===normV(u.s)))keep.push(u)});
-    if(keep.length!==v.uses.length){v.uses=v.uses.filter(u=>keep.includes(u));ch=true}});
+    const keep=[];[...v.uses].sort((a,b)=>(b.at||0)-(a.at||0)).forEach(u=>{if(!u.src||!keep.some(x=>x.src&&x.src.id===u.src.id&&(normV(x.s)===normV(u.s)||sameSent(x.s,u.s))))keep.push(u)});
+    if(keep.length!==v.uses.length){v.uses.filter(u=>!keep.includes(u)).forEach(u=>ARCH.push({k,t:v.t,u,at:Date.now(),why:'duplicate'}));saveArch();v.uses=v.uses.filter(u=>keep.includes(u));ch=true}});
   if(ch)save('lexiflow.vocab',vocab);
 }
 function ctxLine(k,s){
