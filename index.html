@@ -408,7 +408,7 @@ button.nbsrc{color:var(--accent);font-weight:600;display:flex;gap:4px;max-width:
 .lxtools{display:flex;align-items:center;gap:6px}
 .edmode{border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--text);font:600 14px var(--ui);padding:7px 16px}
 .edmode[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
-.lxnote{padding-bottom:120px}
+.lxnote{padding-bottom:120px;position:relative}
 .lxnote .ProseMirror{outline:none;min-height:40vh;font-family:var(--read);font-size:calc(19px * var(--fs,1));line-height:1.7;color:var(--text);white-space:pre-wrap;word-wrap:break-word;caret-color:var(--accent)}
 .lxnote .ProseMirror p{margin:0 0 .7em}
 .lxnote .ProseMirror h1{font:700 26px/1.25 var(--ui);margin:.6em 0 .4em}
@@ -867,7 +867,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.37.1';
+const VERSION='2.37.2';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1332,7 +1332,7 @@ function renderHome(){
   {
     /* three halves of the same home, always in sight: the Lexicon is a way in too, even before the first reading */
     const sw=el('div','hseg');sw.setAttribute('role','group');sw.setAttribute('aria-label','Library, Notebook or Lexicon');
-    [['library','Library'],['notebook','Notebook'+(nVoc?' · '+nVoc:'')],['lexicon','Lexicon'+(nLex?' · '+nLex:'')]].forEach(([k,l])=>{const b=el('button',null,l);b.type='button';b.setAttribute('aria-pressed',String(homeTab()===k));
+    [['library','Library'],['notebook','Notebook'+(nVoc?' · '+nVoc:'')],['lexicon','Lexicon'+(nLex?' · '+nLex:'')]].forEach(([k,l])=>{const b=el('button',null,l);b.type='button';b.dataset.tab=k;b.setAttribute('aria-pressed',String(homeTab()===k));
       b.addEventListener('click',()=>{if(homeTab()===k)return;settings.homeTab=k;saveSettings();LXV.folder=undefined;LXV.note=null;renderHome();window.scrollTo(0,0)});sw.appendChild(b)});
     h.appendChild(sw);
     if(homeTab()==='notebook'){renderNotebook(h);return}
@@ -1696,9 +1696,12 @@ function edMount(n,box){
     dom.addEventListener('focus',()=>{if(ED.editing){$('edBar').classList.add('on');edPaint()}});
     dom.addEventListener('blur',()=>setTimeout(()=>{if(ED.view&&!ED.view.hasFocus()){$('edBar').classList.remove('on');edCloseH()}},120));
     dom.addEventListener('pointerdown',edCloseH);
-    /* reading: no phone menu on a long-press (Lexi takes it in 2.37.2) */
+    /* reading: no phone menu on a long-press; Lexi takes it */
     dom.addEventListener('contextmenu',e=>{if(!ED.editing)e.preventDefault()});
+    nlWire(dom);
     edStartLine();
+    if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{if(ED.view&&box.isConnected)nlPaint()}).observe(box);
+    requestAnimationFrame(nlPaint);
   }).catch(()=>{if(box.isConnected){box.textContent='';box.appendChild(el('p','muted','The editor could not load. Check the connection and open the note again.'))}});
 }
 /* an empty note says how to start, and the words themselves start it (like UpNote's hint) */
@@ -1714,7 +1717,7 @@ function edSetMode(on){
   ED.editing=on;const box=$('edBox'),m=$('edMode');
   if(box)box.classList.toggle('editing',on);
   if(m){m.textContent=on?'Done':'Edit';m.setAttribute('aria-pressed',String(on))}
-  ED.view.setProps({});edStartLine();
+  ED.view.setProps({});edStartLine();requestAnimationFrame(nlPaint);
   if(on){
     ED.view.focus();
     /* first time in: the caret waits at the end, ready to keep writing */
@@ -1731,6 +1734,93 @@ function edUnmount(){
   if(!ED.view){ED.note=null;ED.editing=false;return}
   edFlush();ED.view.destroy();ED.view=null;ED.note=null;ED.editing=false;
   $('edBar').classList.remove('on');edCloseH();
+}
+/* --- 2.37.2: Lexi in a note, while reading ---
+   The same hold as in a reading: hold a word (or drag across a phrase) and the meaning box opens.
+   What you save keeps this note as its source (Folder › Note) and its sentence; saved words wear their band here too. */
+const NL={t:0,x:0,y:0,src:null,tt:0};
+const nlBlocks=()=>ED.view?[...ED.view.dom.querySelectorAll('p,h1,h2,h3')]:[];
+function nlFind(text){
+  const found=[],txt=String(text).replace(/[’‘]/g,"'");
+  Object.keys(vocab).forEach(k=>{const re=new RegExp('(?<![\\p{L}\\p{N}])'+k.split(' ').map(esc).join('\\s+')+'(?![\\p{L}\\p{N}])','giu');let m;
+    while((m=re.exec(txt))){found.push({s:m.index,e:m.index+m[0].length,k});if(!m[0].length)re.lastIndex++}});
+  return found;
+}
+/* in a note, a word wears the use saved in that note; otherwise its latest one */
+const nlColor=k=>{const u=vUseFor(k,ED.note)||vLatest(k);return u&&VCOL.includes(u.c)?u.c:'coral'};
+function nlPaint(){
+  const box=$('edBox');if(!box||!ED.view)return;
+  let L=box.querySelector(':scope>.vlayer');
+  /* while writing the text moves under the bands, so they step aside until Done */
+  if(ED.editing||ED.view.dom.hidden){if(L)L.remove();return}
+  if(!L){L=el('div','vlayer');L.setAttribute('aria-hidden','true');box.prepend(L)}
+  const br=box.getBoundingClientRect(),items=[];
+  nlBlocks().forEach(b=>nlFind(b.textContent).forEach(f=>{const r=rangeIn(b,f.s,f.e);if(r)items.push({k:f.k,r})}));
+  items.sort((a,b)=>isPhrase(b.k)-isPhrase(a.k));
+  const frag=document.createDocumentFragment();
+  items.forEach(f=>{const ph=isPhrase(f.k),c=nlColor(f.k);
+    lineRects(f.r).forEach(r=>{const h=r.bottom-r.top,d=document.createElement('i');d.className='vb vb-'+c+(ph?' p1':' w1');
+      d.style.cssText='left:'+(r.left-br.left-1).toFixed(1)+'px;top:'+(r.bottom-br.top-h*.26).toFixed(1)+'px;width:'+(r.right-r.left+2).toFixed(1)+'px;height:'+(h*.16).toFixed(1)+'px';
+      frag.appendChild(d)})});
+  L.replaceChildren(frag);
+}
+function nlHit(x,y){
+  if(!ED.view||ED.editing)return null;
+  const e=document.elementFromPoint(x,y);if(!e||!e.closest||!ED.view.dom.contains(e))return null;
+  const root=e.closest('p,h1,h2,h3');if(!root||!ED.view.dom.contains(root))return null;
+  const c=caretAt(x,y);if(!c||!root.contains(c.node))return null;
+  const o=offsetIn(root,c.node,c.off);if(o<0)return null;
+  return {root,off:o,text:root.textContent};
+}
+function nlSelPaint(){
+  const s=Math.min(SEL.a.s,SEL.b.s),e=Math.max(SEL.a.e,SEL.b.e);SEL.s=s;SEL.e=e;
+  SEL.range=rangeIn(SEL.root,s,e);if(hlOK&&SEL.range)CSS.highlights.set('lxpick',new Highlight(SEL.range));
+}
+function nlStart(x,y){
+  const h=nlHit(x,y);if(!h)return;
+  let w=wordAround(h.text,h.off);if(!w)return;
+  SEL.w0=w;SEL.free=false;
+  /* holding a saved word or phrase picks all of it; moving the finger frees the selection */
+  const v=nlFind(h.text).filter(f=>h.off>=f.s&&h.off<f.e).sort((a,b)=>(a.e-a.s)-(b.e-b.s))[0];if(v)w={s:v.s,e:v.e};
+  SEL.on=true;SEL.note=1;SEL.root=h.root;SEL.base=0;SEL.a=SEL.b=w;nlSelPaint();
+  if(navigator.vibrate)try{navigator.vibrate(12)}catch(e){}
+  txClose(true);
+}
+function nlMove(x,y){
+  if(!SEL.free){if(Math.hypot(x-NL.x,y-NL.y)<6)return;SEL.free=true;SEL.a=SEL.w0}
+  const h=nlHit(x,y);if(!h||h.root!==SEL.root)return;
+  const w=wordAround(h.text,h.off);if(w){SEL.b=w;nlSelPaint()}
+}
+/* sentences of a line, for the snapshot the Notebook shows */
+function nlSents(t){const out=[],re=/[^.!?…]+(?:[.!?…]+["'”’)]*|$)\s*/g;let m;while((m=re.exec(t))&&m[0])out.push({s:m.index,e:m.index+m[0].replace(/\s+$/,'').length});return out}
+function nlOpen(){
+  const n=lxNote(ED.note);if(!n||!SEL.root||SEL.s==null)return;
+  const text=SEL.root.textContent,t=text.slice(SEL.s,SEL.e).replace(/\s+/g,' ').trim();if(!t)return;
+  TX.text=t;TX.key=normV(t);TX.run++;TX.was=false;
+  const ss=nlSents(text).filter(x=>x.s<SEL.e&&SEL.s<x.e);
+  TX.ctx={kind:'note',id:n.id,title:noteTitle(n),s:ss.length?text.slice(ss[0].s,ss[ss.length-1].e).replace(/\s+/g,' ').trim():t};
+  /* the use of THIS note; a word saved elsewhere starts a new use here and shows "Also saved" */
+  txFill(t,vUseFor(TX.key,n.id));
+}
+function nlDown(x,y,src){clearTimeout(NL.t);NL.x=x;NL.y=y;NL.src=src;NL.t=setTimeout(()=>{NL.t=0;nlStart(NL.x,NL.y)},450)}
+function nlMoveEv(x,y,e){
+  if(SEL.on&&SEL.note){if(e&&e.cancelable)e.preventDefault();nlMove(x,y);return}
+  if(NL.t&&Math.hypot(x-NL.x,y-NL.y)>10){clearTimeout(NL.t);NL.t=0}
+}
+function nlUp(){clearTimeout(NL.t);NL.t=0;if(SEL.on&&SEL.note){SEL.on=false;SEL.note=0;nlOpen()}}
+function nlWire(dom){
+  dom.addEventListener('touchstart',e=>{NL.tt=Date.now();if(ED.editing||e.touches.length!==1){clearTimeout(NL.t);return}const t=e.touches[0];nlDown(t.clientX,t.clientY,'touch')},{passive:true});
+  dom.addEventListener('touchmove',e=>{const t=e.touches[0];if(t)nlMoveEv(t.clientX,t.clientY,e)},{passive:false});
+  dom.addEventListener('touchend',e=>{if(SEL.on&&SEL.note&&e.cancelable)e.preventDefault();nlUp()});
+  dom.addEventListener('touchcancel',()=>{clearTimeout(NL.t);if(SEL.on&&SEL.note)nlUp()});
+  dom.addEventListener('mousedown',e=>{if(ED.editing||e.button||NL.src==='touch'&&Date.now()-NL.tt<800)return;nlDown(e.clientX,e.clientY,'mouse')});
+}
+document.addEventListener('mousemove',e=>{if(NL.src==='mouse'&&(NL.t||SEL.on&&SEL.note))nlMoveEv(e.clientX,e.clientY,e)});
+document.addEventListener('mouseup',()=>{if(NL.src==='mouse')nlUp()});
+/* after saving from a note: repaint its bands and the tab's count, without rebuilding the note under your finger */
+function nlRefresh(){
+  nlPaint();const b=document.querySelector('#home .hseg button[data-tab="notebook"]'),n=nbItems().length;
+  if(b)b.textContent='Notebook'+(n?' · '+n:'');
 }
 /* --- the bar --- */
 function edInList(s){const li=ED.pm.schema.nodes.list_item,$f=s.selection.$from;for(let d=$f.depth;d>0;d--)if($f.node(d).type===li)return true;return false}
@@ -3681,7 +3771,7 @@ function txFill(text,u){
   $('txPop').hidden=false;TX.open=true;txPlace();
   loadSuggestions(text,TX.run);
 }
-function vocabChanged(){save('lexiflow.vocab',vocab);vocabRefresh();if(view==='home')renderHome()}
+function vocabChanged(){save('lexiflow.vocab',vocab);vocabRefresh();if(view==='home'){if(ED.view&&LXV.note&&homeTab()==='lexicon')nlRefresh();else renderHome()}}
 async function loadSuggestions(text,run){
   const box=$('txSug');box.textContent='';
   if(!trn.key){box.textContent='Add a Translator key in Settings to see suggestions.';txPlace();return}
@@ -3708,7 +3798,7 @@ $('txSave').addEventListener('click',()=>{
     if(u){u.m=m;u.c=TX.c;
       /* saved again in its own reading: the snapshot follows where the word is now */
       if(TX.ctx&&u.src&&u.src.id===TX.ctx.id){u.s=TX.ctx.s;u.src.title=TX.ctx.title}}
-    else v.uses.push({id:vUid(),src:TX.ctx?{kind:'doc',id:TX.ctx.id,title:TX.ctx.title}:null,s:TX.ctx?TX.ctx.s:null,m,c:TX.c,at:Date.now()});
+    else v.uses.push({id:vUid(),src:TX.ctx?{kind:TX.ctx.kind||'doc',id:TX.ctx.id,title:TX.ctx.title}:null,s:TX.ctx?TX.ctx.s:null,m,c:TX.c,at:Date.now()});
   }else txDropUse();
   txClose();vocabChanged();
 });
