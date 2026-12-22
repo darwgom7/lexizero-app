@@ -63,6 +63,12 @@ button:disabled{opacity:.55;cursor:default}
 .arow .restore{color:var(--accent)}
 .arow .forever{color:var(--bad)}
 .nbfrom{font-size:12px;color:var(--muted)}
+.nbsec{font-size:13px;font-weight:600;color:var(--muted);margin:14px 0 2px}
+.asrc .nbt{font-family:var(--serif,Georgia,serif)}
+.achips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.achip{font-size:12px;padding:2px 9px;border-radius:999px;background:rgb(var(--vc,0 0 0) / .16)}
+.achip.more{background:transparent;color:var(--muted);padding-left:2px}
+.lxpre{margin:0 0 6px}
 .nbback{align-self:flex-start;display:block;margin:0 auto 4px 0}
 .linkbtn:hover{color:var(--text)}
 .iconbtn{width:40px;height:40px;border-radius:50%;border:0;background:none;color:var(--text);display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none;position:relative}
@@ -892,7 +898,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.39.1';
+const VERSION='2.40.0';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1250,8 +1256,7 @@ function docCard(d,primary){
   const act=el('div','actions');
   const rm=el('button','linkbtn','Remove');rm.type='button';
   rm.addEventListener('click',()=>{
-    if(rm.dataset.sure){docs=docs.filter(x=>x.id!==d.id);saveDocs();renderHome()}
-    else{rm.dataset.sure='1';rm.textContent='Remove this reading?'}
+    const e=archiveSrc('doc',d);renderHome();srcToast([e]);
   });
   const ed=el('button','linkbtn','Edit');ed.type='button';ed.addEventListener('click',()=>editReading(d.id));
   const open=el('button',primary?'primary':'ghost',primary?'Continue':'Open');open.type='button';
@@ -1428,6 +1433,43 @@ function toast(msg,act,fn,done,ms){
 }
 function toastEnd(){clearTimeout(TOAST.t);$('toast').hidden=true;TOAST.fn=null;const d=TOAST.done;TOAST.done=null;if(d)d()}
 const archivedToast=e=>{if(e)toast('Moved to Archived','Undo',()=>restoreArch(e))};
+/* a reading or a note goes to Archived whole, with its cards inside it: they leave the Notebook until it comes back */
+function srcCards(id){const out=[];Object.keys(vocab).forEach(k=>{const v=vocab[k];vUses(k).filter(u=>u.src&&u.src.id===id).forEach(u=>out.push({k,t:v.t,u}))});return out}
+function archiveSrc(kind,o){
+  const cards=srcCards(o.id);
+  cards.forEach(c=>{const v=vocab[c.k];if(!v)return;v.uses=v.uses.filter(x=>x!==c.u);if(!v.uses.length)delete vocab[c.k]});
+  if(kind==='doc'){docs=docs.filter(x=>x!==o);saveDocs()}else{LEX.notes=LEX.notes.filter(x=>x!==o);saveLex()}
+  const e={src:kind,o,cards,at:Date.now()};ARCH.push(e);saveArch();save('lexiflow.vocab',vocab);vocabRefresh();return e;
+}
+/* back home with all its cards; a note whose folder is gone comes back as a loose note */
+function restoreSrc(e){
+  const i=ARCH.indexOf(e);if(i<0)return false;ARCH.splice(i,1);const o=e.o;
+  if(e.src==='doc'){if(!docs.some(d=>d.id===o.id))docs.push(o);saveDocs()}
+  else{if(o.folder&&!LEX.folders.some(f=>f.id===o.folder))o.folder=null;if(!LEX.notes.some(n=>n.id===o.id))LEX.notes.push(o);saveLex()}
+  e.cards.forEach(c=>{const v=vocab[c.k]||(vocab[c.k]={t:c.t,at:c.u.at||Date.now(),uses:[]});
+    if(!v.uses.some(x=>x.id===c.u.id||(x.src&&x.src.id===o.id&&sameSent(x.s,c.u.s))))v.uses.push(c.u)});
+  saveArch();save('lexiflow.vocab',vocab);vocabRefresh();return true;
+}
+/* one notice for what was archived together (a reading, a note, or the notes of a folder) */
+function srcToast(es,undo){
+  const n=es.reduce((a,e)=>a+e.cards.length,0);
+  toast('Moved to Archived'+(n?es.length>1?', with their cards':', with its cards':''),'Undo',()=>{if(undo)undo();es.slice().reverse().forEach(restoreSrc);renderHome()});
+}
+const srcAlive=c=>!!c&&(c.kind==='note'?LEX.notes.some(n=>n.id===c.id):docs.some(d=>d.id===c.id));
+/* studying a card whose reading or note was deleted forever: what you save there needs a home, so a note is born
+   in the Lexicon with that name (or "Rescued"), holding the sentence; the cards of that sentence move into it */
+function rescueNote(c){
+  const title=String(c.title||'').trim()||'Rescued';
+  let n=LEX.notes.find(x=>x.rescue===c.id);
+  if(!n){n={id:lxId('n'),title,folder:null,pin:0,at:Date.now(),md:'',rescue:c.id};LEX.notes.push(n)}
+  const line=String(c.s||'').trim();
+  if(line&&!nlSents(n.md||'').some(x=>sameSent((n.md||'').slice(x.s,x.e),line))&&!(n.md||'').split('\n').some(l=>sameSent(l.replace(/^[-*]\s+/,''),line)))
+    n.md=((n.md||'').replace(/\s+$/,'')+(n.md?'\n\n':'')+line.replace(/([*_\\`\[\]#])/g,'\\$1')).trim();
+  n.at=Date.now();saveLex();
+  const to={kind:'note',id:n.id,title:n.title};
+  Object.keys(vocab).forEach(k=>vUses(k).forEach(u=>{if(u.src&&u.src.id===c.id&&sameSent(u.s,c.s))u.src=Object.assign({},to)}));
+  return Object.assign({},to,{s:c.s});
+}
 const vLatest=k=>vUses(k).reduce((a,u)=>!a||(u.at||0)>(a.at||0)?u:a,null);
 /* in a reading, the word wears the use saved there; anywhere else, the latest one */
 function vUseHere(k){const d=P&&P.doc;if(d&&d.useId){const u=vUseId(k,d.useId);if(u)return u}return vUseFor(k,d&&d.id)||vLatest(k)}
@@ -1530,11 +1572,49 @@ function ctxLine(k,s){
 let NBA=false;
 /* "Archived ›": at the end of the Notebook, quiet, always in the same place */
 function archLink(h){const b=el('button','linkbtn nbarch','Archived ›');b.type='button';b.addEventListener('click',()=>{NBA=true;renderHome();window.scrollTo(0,0)});h.appendChild(b)}
+/* a few of its words, in their colours: enough to recognise it, the same with three cards or three thousand */
+function archChips(cards){
+  const box=el('div','achips'),seen=new Set();
+  cards.slice().sort((a,b)=>(b.u.at||0)-(a.u.at||0)).forEach(c=>{if(seen.size<3&&!seen.has(c.k)){seen.add(c.k);
+    const x=el('span','achip vb-'+(VCOL.includes(c.u.c)?c.u.c:'coral'),c.t);box.appendChild(x)}});
+  if(new Set(cards.map(c=>c.k)).size>seen.size)box.appendChild(el('span','achip more','and more'));
+  return box;
+}
+function archSrcCard(e){
+  const o=e.o,card=el('div','nbcard asrc'),body=el('div','nbbody');
+  body.append(el('div','nbt',o.title||'Untitled'),el('span','nbsrc',e.src==='doc'?'From your Library':'From your Lexicon'));
+  if(e.cards.length)body.appendChild(archChips(e.cards));
+  const row=el('div','arow'),r=el('button','linkbtn restore','Restore'),d=el('button','linkbtn forever','Delete forever');r.type=d.type='button';
+  r.addEventListener('click',()=>{restoreSrc(e);renderHome();
+    toast('Restored','See it',()=>{NBA=false;if(e.src==='doc')openDoc(o.id);else openLexNote(o.id)})});
+  const gone=()=>{e.gone=true;renderHome();
+    toast('Deleted forever','Undo',()=>{delete e.gone;renderHome()},()=>{const i=ARCH.indexOf(e);if(i>=0&&e.gone){ARCH.splice(i,1);saveArch()}})};
+  d.addEventListener('click',()=>{
+    if(!e.cards.length){gone();return}
+    toastEnd();
+    const pre=el('div');pre.append(el('p','muted small','It has cards you saved:'),archChips(e.cards));
+    lxAsk('Delete "'+(o.title||'Untitled')+'" forever?',[
+      {label:'Delete them too',danger:true,run:gone},
+      {label:'Keep them in Archived',run:()=>{
+        const i=ARCH.indexOf(e);if(i<0)return;ARCH.splice(i,1);
+        const kept=e.cards.map(c=>({k:c.k,t:c.t,u:c.u,at:Date.now(),why:'kept'}));ARCH.push(...kept);saveArch();renderHome();
+        toast('Deleted forever · its cards stay here','Undo',()=>{kept.forEach(x=>{const j=ARCH.indexOf(x);if(j>=0)ARCH.splice(j,1)});ARCH.splice(Math.min(i,ARCH.length),0,e);saveArch();renderHome()})}},
+      {label:'Cancel',run:()=>{}}],pre);
+  });
+  row.append(r,d);body.appendChild(row);card.appendChild(body);return card;
+}
 function renderArchived(h){
   const back=el('button','linkbtn nbback','‹ Notebook');back.type='button';back.addEventListener('click',()=>{NBA=false;renderHome();window.scrollTo(0,0)});h.appendChild(back);
   h.appendChild(el('h1',null,'Archived'));
-  const list=ARCH.filter(e=>!e.gone).slice().reverse();
-  if(!list.length){h.appendChild(el('p','muted','Nothing here. What you remove waits here, and you can bring it back.'));return}
+  const srcs=ARCH.filter(e=>e.src&&!e.gone).slice().reverse(),list=ARCH.filter(e=>e.u&&!e.gone).slice().reverse();
+  if(!list.length&&!srcs.length){h.appendChild(el('p','muted','Nothing here. What you remove waits here, and you can bring it back.'));return}
+  if(srcs.length){
+    h.appendChild(el('div','nbsec','Readings and notes'));
+    const ss=el('div','stack');ss.style.gap='10px';ss.style.paddingBottom='8px';
+    srcs.forEach(e=>ss.appendChild(archSrcCard(e)));h.appendChild(ss);
+  }
+  if(!list.length)return;
+  if(srcs.length)h.appendChild(el('div','nbsec','Cards'));
   h.appendChild(el('p','nbcount muted small',list.length+(list.length===1?' card':' cards')));
   const st=el('div','stack');st.style.gap='10px';st.style.paddingBottom='24px';
   list.forEach(e=>{
@@ -1741,11 +1821,11 @@ function renderLexFolder(h){
   top.append(back,lxMoreBtn('Folder options',()=>lxAsk(f.name,[
     {label:'Rename',run:()=>lxName('Rename folder',f.name,name=>{f.name=name;f.at=Date.now();saveLex();renderHome()})},
     {label:'Delete folder',danger:true,run:()=>{
-      const n=list.length;
-      lxAsk('Delete "'+f.name+'"?',[{label:n?'Delete · '+(n===1?'its note stays as a loose note':'its '+n+' notes stay as loose notes'):'Delete folder',danger:true,run:()=>{
-        /* its notes are never lost: they become loose notes */
-        LEX.notes.forEach(x=>{if(x.folder===f.id)x.folder=null});LEX.folders=LEX.folders.filter(x=>x!==f);saveLex();LXV.folder=undefined;renderHome()}},
-        {label:'Cancel',run:()=>{}}]);
+      /* like everything else: its notes go to Archived with their cards, and Undo brings the folder back */
+      const es=lxNotesIn(f.id).map(n=>archiveSrc('note',n)),at=LEX.folders.indexOf(f);
+      LEX.folders=LEX.folders.filter(x=>x!==f);saveLex();LXV.folder=undefined;renderHome();
+      const undo=()=>{if(!LEX.folders.includes(f))LEX.folders.splice(Math.max(0,at),0,f);saveLex()};
+      if(es.length)srcToast(es,undo);else toast('Folder deleted','Undo',()=>{undo();renderHome()});
     }}])));
   h.appendChild(top);
   const hd=el('div','stack');hd.style.gap='4px';hd.append(el('h1',null,f.name),el('p','muted small',list.length+(list.length===1?' note':' notes')));h.appendChild(hd);
@@ -1776,8 +1856,7 @@ function lxNoteMenu(n){
     {label:'Rename',run:()=>lxName('Rename note',n.title,t=>{n.title=t;n.at=Date.now();saveLex();renderHome()})},
     {label:'Move to',sub:true,run:()=>lxAsk('Move "'+n.title+'" to',
       [{label:'No folder · loose note',cur:!n.folder,run:()=>lxMove(n,null)}].concat(LEX.folders.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(f=>({label:f.name,cur:n.folder===f.id,run:()=>lxMove(n,f.id)}))))},
-    {label:'Delete note',danger:true,run:()=>lxAsk('Delete "'+n.title+'"?',[{label:'Delete note',danger:true,run:()=>{
-      LEX.notes=LEX.notes.filter(x=>x!==n);saveLex();LXV.note=null;renderHome()}},{label:'Cancel',run:()=>{}}])}
+    {label:'Delete note',danger:true,run:()=>{const e=archiveSrc('note',n);LXV.note=null;renderHome();srcToast([e])}}
   ]);
 }
 function lxMove(n,id){if((n.folder||null)===id)return;n.folder=id;n.at=Date.now();saveLex();renderHome()}
@@ -2053,11 +2132,12 @@ function lxClose(now){
   const done=()=>{if(!LX.open){$('lxScrim').hidden=true;$('lxSheet').hidden=true}};
   if(now||reduced)done();else setTimeout(done,240);
 }
-function lxAsk(title,items){
+function lxAsk(title,items,pre){
   lxOpen(title);
-  items.forEach(it=>{
+  if(pre){pre.classList.add('lxpre');$('lxBody').appendChild(pre)}
+  items.forEach((it,i)=>{
     /* a line before what can't be undone, like the menus people already know */
-    if(it.danger&&items.length>2)$('lxBody').appendChild(el('div','lxsep'));
+    if(it.danger&&items.length>2&&i>0)$('lxBody').appendChild(el('div','lxsep'));
     const b=el('button','lxitem'+(it.danger?' danger':'')+(it.sub?' sub':''),it.label);b.type='button';if(it.cur)b.setAttribute('aria-current','true');
     /* the sheet closes first; a choice that asks again reopens it with the next question */
     b.addEventListener('click',()=>{LX.open=false;$('lxScrim').classList.remove('open');$('lxSheet').classList.remove('open');$('lxScrim').hidden=true;$('lxSheet').hidden=true;it.run()});
@@ -3982,6 +4062,7 @@ $('txNb').addEventListener('click',()=>{const k=TX.key,id=TX.useId;txClose(true)
 $('txSave').addEventListener('click',()=>{
   const m=$('txIn').value.trim();
   if(m){
+    if(isStudy()&&TX.ctx&&TX.ctx.id&&!srcAlive(TX.ctx))TX.ctx=rescueNote(TX.ctx);
     let v=vocab[TX.key];if(!v)v=vocab[TX.key]={t:TX.text,at:Date.now(),uses:[]};
     let u=TX.useId&&vUseId(TX.key,TX.useId);
     if(u){u.m=m;u.c=TX.c;if(TX.ctx&&u.src&&u.src.id===TX.ctx.id)u.src.title=TX.ctx.title}
