@@ -892,7 +892,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.39.0';
+const VERSION='2.39.1';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1458,13 +1458,22 @@ function migrateVocab(){
     if(v.src==='you'){
       if(!loose){loose=LEX.notes.find(n=>n.loose)||null;if(!loose){loose={id:lxId('n'),title:'Loose words',folder:null,pin:0,at:Date.now(),md:'',loose:1};LEX.notes.push(loose)}}
       const line=(v.t||k)+(v.m?' — '+v.m:'');lines.push('- '+line.replace(/([*_\\`\[\]#])/g,'\\$1'));
-      u.src={kind:'note',id:loose.id,title:loose.title};u.s=line;
+      u.src={kind:'note',id:loose.id,title:loose.title};u.s=v.t||k;
     }else if(v.ctx){u.src={kind:'doc',id:v.ctx.id,title:v.ctx.title};u.s=v.ctx.s}
     else for(const d of vocabWhere(k)){const x=ctxIn(d,k);if(x){u.src={kind:'doc',id:d.id,title:d.title};u.s=x;break}}
     vocab[k]={t:v.t||k,at:u.at,uses:[u]};
   });
   if(loose&&lines.length){loose.md=((loose.md||'').replace(/\s+$/,'')+(loose.md?'\n':'')+lines.join('\n')).trim();loose.at=Date.now();saveLex()}
   save('lexiflow.vocab',vocab);
+}
+/* 2.39.1: a line of "Loose words" is "phrase — meaning": its sentence is the phrase alone, not the whole line */
+function fixLooseSents(){
+  const fix=(t,u)=>{if(!u||!u.s||!u.src||u.src.kind!=='note')return false;const n=LEX.notes.find(x=>x.id===u.src.id);if(!n||!n.loose)return false;
+    const m=String(u.s).match(/^([\s\S]*?)\s+[—–]\s+[\s\S]+$/);if(!m||normV(m[1])!==normV(t))return false;u.s=m[1];return true};
+  let a=false,b=false;
+  Object.keys(vocab).forEach(k=>vUses(k).forEach(u=>{if(fix(vocab[k].t,u))a=true}));
+  ARCH.forEach(e=>{if(fix(e.t,e.u))b=true});
+  if(a)save('lexiflow.vocab',vocab);if(b)saveArch();
 }
 /* 2.37.4: items saved with a stray mark at the edge ("…photograph.") join the same item without it;
    every use is kept, nothing is lost */
@@ -1529,17 +1538,12 @@ function renderArchived(h){
   h.appendChild(el('p','nbcount muted small',list.length+(list.length===1?' card':' cards')));
   const st=el('div','stack');st.style.gap='10px';st.style.paddingBottom='24px';
   list.forEach(e=>{
-    const u=e.u,c=VCOL.includes(u.c)?u.c:'coral',card=el('div','nbcard vb-'+c),body=el('div','nbbody');
-    const t=el('div','nbt'),sp=el('span',null,e.t);sp.style.setProperty('--va',isPhrase(e.k)?'.55':'1');t.appendChild(sp);body.appendChild(t);
-    if(u.m)body.appendChild(el('div','nbm',u.m));
-    if(u.s&&normV(u.s)!==normV(e.t))body.appendChild(ctxLine(e.k,u.s));
-    if(u.src)body.appendChild(el('div','nbfrom','From: '+u.src.title));
+    const u=e.u,card=nbCard(e.k,u,e),body=card.querySelector('.nbbody');
     const row=el('div','arow'),r=el('button','linkbtn restore','Restore'),d=el('button','linkbtn forever','Delete forever');r.type=d.type='button';
     r.addEventListener('click',()=>{restoreArch(e);renderHome();toast('Restored','See it',()=>{NBA=false;openWord(e.k,u.id)})});
     d.addEventListener('click',()=>{e.gone=true;renderHome();
       toast('Deleted forever','Undo',()=>{delete e.gone;renderHome()},()=>{const i=ARCH.indexOf(e);if(i>=0&&e.gone){ARCH.splice(i,1);saveArch()}})});
-    row.append(r,d);body.appendChild(row);card.appendChild(body);
-    card.addEventListener('contextmenu',ev=>ev.preventDefault());st.appendChild(card);
+    row.append(r,d);body.appendChild(row);st.appendChild(card);
   });
   h.appendChild(st);
 }
@@ -1603,21 +1607,24 @@ function openLexNote(id){
   settings.homeTab='lexicon';saveSettings();LXV.folder=n.folder||undefined;LXV.note=n.id;
   if(view!=='home')show('home');renderHome();window.scrollTo(0,0);
 }
-function nbCard(k,u){
-  const v=vocab[k],ph=isPhrase(k),c=vColor(k,u);
+/* one card, the same in the Notebook and in Archived. In Archived (e = its archive entry) it is not studied
+   and its source is not opened: Restore brings it back first. */
+function nbCard(k,u,e){
+  const v=e?{t:e.t}:vocab[k],ph=isPhrase(k),c=e?(VCOL.includes(u.c)?u.c:'coral'):vColor(k,u);
   const card=el('div','nbcard vb-'+c),body=el('div','nbbody');card.dataset.use=u.id;
   body.tabIndex=0;body.setAttribute('role','button');
   const t=el('div','nbt'),sp=el('span',null,v.t);sp.style.setProperty('--va',ph?'.55':'1');t.appendChild(sp);body.appendChild(t);
-  body.appendChild(el('div','nbm',u.m));
-  const open=()=>openStudy(k,u);
+  if(u.m)body.appendChild(el('div','nbm',u.m));
+  const open=()=>{if(!e)openStudy(k,u)};
   body.setAttribute('aria-label','Study '+v.t);
   body.addEventListener('click',e=>{if(!e.target.closest('.nbsrc')&&!e.target.closest('.cw'))open()});
   body.addEventListener('keydown',e=>{if(e.target===body&&(e.key==='Enter'||e.key===' ')){e.preventDefault();open()}});
   /* its sentence: the context, read only (not when what you saved is the sentence itself) */
   if(u.s&&normV(u.s)!==normV(v.t))body.appendChild(ctxCard(k,u));
   card.addEventListener('contextmenu',e=>e.preventDefault());
-  const live=useLive(k,u);
-  if(live){
+  const live=e?null:useLive(k,u);
+  if(e){if(u.src)body.appendChild(el('span','nbsrc','From: '+u.src.title))}
+  else if(live){
     const b=el('button','nbsrc');b.type='button';
     b.append(el('span','nbsrct','From: '+live.title),el('span',null,'›'));
     b.addEventListener('click',live.open);body.appendChild(b);
@@ -1630,6 +1637,7 @@ function nbCard(k,u){
   play.addEventListener('click',()=>hearText(v.t,play));
   /* the Notebook is for seeing: what it means is changed where it lives, in its reading or note */
   const side=el('div','nbside');side.append(play);
+  if(e){body.removeAttribute('role');body.removeAttribute('tabindex');body.removeAttribute('aria-label')}
   card.append(body,side);return card;
 }
 /* studying one saved item: the same reader as any reading, with that text alone. It is not a reading of the Library:
@@ -4360,7 +4368,7 @@ $('version').textContent='LexiFlow '+VERSION;
 window.addEventListener('online',()=>{if(view==='reader')note('')});
 window.addEventListener('offline',()=>{if(view==='reader')note('You are offline. Saved parts still play.')});
 
-joinSplitBooks();migrateVocab();mergeVocabKeys();
+joinSplitBooks();migrateVocab();mergeVocabKeys();fixLooseSents();
 renderHome();show('home');takeShare();
 if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)){
   window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
