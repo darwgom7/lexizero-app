@@ -427,10 +427,38 @@ button.nbsrc{color:var(--accent);font-weight:600;display:flex;gap:4px;max-width:
 /* held long enough: it lifts, and letting go opens its actions */
 [data-hold].lift{transform:scale(1.03);box-shadow:0 8px 22px rgba(0,0,0,.28);position:relative;z-index:2}
 @media (prefers-reduced-motion:reduce){[data-hold]{transition:none}}
+.fbadge{width:38px;height:38px;flex:none;border-radius:11px;color:#fff;display:inline-flex;align-items:center;justify-content:center}
+.fbadge svg{width:20px;height:20px}
+.lxitem .fbadge{width:32px;height:32px;border-radius:9px}
+.lxitem .fbadge svg{width:17px;height:17px}
+.lxitem{gap:12px}
+.lxitem .lxl{flex:1}
+.lxitem>svg{flex:none;color:var(--muted)}
+.lxitem.danger>svg{color:inherit}
+.lxrow .lxmeta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pinb{width:44px;height:44px;margin-right:-6px;color:var(--accent)}
+.fhead{display:flex;align-items:center;gap:12px}
+.fhead h1{margin:0;min-width:0;overflow-wrap:anywhere}
+.secrow{display:flex;align-items:center;justify-content:space-between;min-height:44px}
+/* choosing how a folder looks */
+.looks{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;justify-items:center}
+.look{width:46px;height:46px;border-radius:14px;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;background:var(--bg);color:var(--text)}
+.look[aria-pressed="true"]{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--text)}
+/* carrying something to a folder: the places come to the finger */
+.dropbar{position:fixed;left:0;right:0;top:0;z-index:40;background:var(--card);border-bottom:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.28);padding:calc(18px + env(safe-area-inset-top)) 16px 14px;display:flex;flex-wrap:wrap;gap:10px}
+.drop{display:inline-flex;align-items:center;gap:8px;min-height:52px;max-width:100%;box-sizing:border-box;padding:0 14px 0 9px;border-radius:14px;border:1px solid var(--line);background:var(--bg);font-weight:700;font-size:14px}
+.drop>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drop>svg{color:var(--muted)}
+.drop .fbadge{width:32px;height:32px;border-radius:9px}
+[data-drop].over{outline:3px solid var(--accent);outline-offset:1px}
+.carried{opacity:.35}
+.ghost2{position:fixed;left:0;top:0;z-index:41;pointer-events:none;max-width:240px;display:flex;align-items:center;gap:8px;background:var(--card);color:var(--text);border:1px solid var(--accent);border-radius:14px;padding:10px 14px;font-weight:700;font-size:14px;box-shadow:0 12px 28px rgba(0,0,0,.4)}
+.ghost2>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ghost2 i{width:14px;height:20px;border-radius:3px;flex:none}
 .lxin.lxfind{margin-bottom:4px;border-color:var(--line)}
 .lxin.lxfind:focus{border-color:var(--accent)}
 .lxitem .lxhere{font-weight:500;font-size:13px;color:var(--muted)}
-.lxitem>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lxitem>.lxl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lxrow .lxtx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .lxname{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lxmeta{font-size:12px;color:var(--muted)}
@@ -493,7 +521,6 @@ button.nbsrc{color:var(--accent);font-weight:600;display:flex;gap:4px;max-width:
 .hero{position:relative}
 .hero .dots{position:absolute;top:4px;right:4px}
 .hero .kick{padding-right:36px}
-.sheadr{display:flex;align-items:center;gap:2px}
 .tile .m{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .tileb:focus-visible .cover{outline:2px solid var(--accent);outline-offset:3px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:18px 14px}
@@ -916,7 +943,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.41.0';
+const VERSION='2.42.0';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1275,42 +1302,135 @@ function docCard(d,primary){
   const open=el('button',primary?'primary':'ghost',primary?'Continue':'Open');open.type='button';
   open.addEventListener('click',()=>openDoc(d.id));
   act.append(open,moreBtn('Options for '+d.title,()=>docMenu(d)));
-  c.append(left,act);holdable(c,()=>docMenu(d));
+  c.append(left,act);holdable(c,()=>docMenu(d),()=>docMove(d));
   return c;
 }
 /* ---------- actions: the same menu for everything (2.41.0) ----------
    A short tap opens the thing. Holding it, or its three dots, opens its actions right there, without going in.
    One listener for the whole home, however many things there are: each one only says which menu is its own. */
 const HOLD=new WeakMap();
-function holdable(node,menu){node.dataset.hold='';HOLD.set(node,menu);return node}
+function holdable(node,menu,move){node.dataset.hold='';HOLD.set(node,{menu,move});return node}
+/* where something can be let go: a folder's row, or the bar that comes to the finger */
+const DROP=new WeakMap();
+function droppable(node,to){node.dataset.drop='';DROP.set(node,to);return node}
 function moreBtn(label,onClick){const b=lxMoreBtn(label,onClick);b.classList.add('dots');return b}
 /* draw home again without losing the place in the list */
 function redrawHome(){const y=window.scrollY;renderHome();window.scrollTo(0,y)}
 (function(){
   const home=$('home');let H=null,eat=0;
-  const stop=()=>{if(!H)return null;const h=H;H=null;clearTimeout(h.t);h.node.classList.remove('lift');return h};
+  const stop=()=>{if(!H)return null;const h=H;H=null;clearTimeout(h.t);h.node.classList.remove('lift','carried');
+    if(h.ghost){h.ghost.remove();h.bar.remove()}if(h.over)h.over.classList.remove('over');return h};
   home.addEventListener('pointerdown',e=>{
     stop();eat=0;if(e.button>0||!e.isPrimary)return;
     const node=e.target.closest('[data-hold]');if(!node||e.target.closest('.iconbtn,.nbplay,.nbsrc,.linkbtn,.primary,.ghost'))return;
     H={node,id:e.pointerId,x:e.clientX,y:e.clientY,up:false};
     H.t=setTimeout(()=>{if(!H)return;H.up=true;node.classList.add('lift');if(navigator.vibrate)navigator.vibrate(12)},400);
   });
-  /* a finger that moves is scrolling, not holding */
-  document.addEventListener('pointermove',e=>{if(H&&e.pointerId===H.id&&Math.hypot(e.clientX-H.x,e.clientY-H.y)>10)stop()});
+  /* once it is in the finger, the page stays still under it */
+  home.addEventListener('touchmove',e=>{if(H&&H.up&&HOLD.get(H.node).move&&e.cancelable)e.preventDefault()},{passive:false});
+  /* it leaves its place: a small copy travels with the finger, and the places to leave it come to the top */
+  const carry=()=>{
+    const m=H.m=HOLD.get(H.node).move(),cur=m.cur,bar=H.bar=el('div','dropbar');
+    H.node.classList.remove('lift');H.node.classList.add('carried');
+    const add=(icon,label,to)=>{const b=el('div','drop');b.insertAdjacentHTML('beforeend',icon);b.appendChild(el('span',null,label));bar.appendChild(droppable(b,to))};
+    if(cur!==null)add(LXI.up,m.root,{id:null});
+    m.places.filter(p=>p.id!==cur).slice(0,3).forEach(p=>add(fBadge(p),p.name,{id:p.id}));
+    add(LXI.move,'Move to…',{more:true});
+    const g=H.ghost=el('div','ghost2');g.insertAdjacentHTML('beforeend',m.icon);g.appendChild(el('span',null,m.title));
+    document.body.append(bar,g);
+  };
+  /* before it lifts, a finger that moves is scrolling, not holding */
+  document.addEventListener('pointermove',e=>{
+    if(!H||e.pointerId!==H.id)return;
+    const far=Math.hypot(e.clientX-H.x,e.clientY-H.y)>10;
+    if(!H.ghost){if(!far)return;if(!H.up||!HOLD.get(H.node).move){stop();return}carry()}
+    const w=H.ghost.offsetWidth,x=Math.max(8,Math.min(innerWidth-w-8,e.clientX-w/2));
+    H.ghost.style.transform='translate('+x+'px,'+(e.clientY+14)+'px)';
+    const t=document.elementFromPoint(e.clientX,e.clientY),n=t&&t.closest('[data-drop]'),to=n&&DROP.get(n),ok=to&&(to.more||to.id!==H.m.cur)?n:null;
+    if(ok!==H.over){if(H.over)H.over.classList.remove('over');if(ok){ok.classList.add('over');if(navigator.vibrate)navigator.vibrate(6)}H.over=ok}
+  });
   document.addEventListener('pointercancel',stop);
   document.addEventListener('pointerup',e=>{if(!H||e.pointerId!==H.id)return;const h=stop();if(!h.up)return;
-    eat=Date.now()+350;const m=HOLD.get(h.node);if(m&&h.node.isConnected)m()});
+    eat=Date.now()+350;
+    if(h.ghost){const to=h.over&&DROP.get(h.over);if(!to)return;if(to.more)moveSheet(h.m);else h.m.go(to.id);return}
+    if(h.node.isConnected)HOLD.get(h.node).menu()});
   /* the tap that ends a hold does not also open the thing */
   document.addEventListener('click',e=>{if(eat&&Date.now()<eat){eat=0;e.preventDefault();e.stopImmediatePropagation()}},true);
   home.addEventListener('contextmenu',e=>{const node=e.target.closest('[data-hold]');if(!node)return;e.preventDefault();
-    if(e.pointerType==='mouse'&&!H){const m=HOLD.get(node);if(m)m()}});
+    if(e.pointerType==='mouse'&&!H)HOLD.get(node).menu()});
 })();
+/* ---------- folders: the same in the Library and in the Lexicon (2.42.0) ----------
+   A folder says what it is about with a colour and an icon. One level: what a reading is like (new, reading, finished)
+   is its state, not another folder. Readings keep their folder by name (d.col); how it looks lives apart. */
+const FI={
+  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  book:'<path d="M12 7v13"/><path d="M3 5h5a4 4 0 0 1 4 3 4 4 0 0 1 4-3h5v13h-6a3 3 0 0 0-3 2 3 3 0 0 0-3-2H3z"/>',
+  headphones:'<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="6" rx="2"/><rect x="16" y="14" width="5" height="6" rx="2"/>',
+  chat:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z"/>',
+  school:'<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c2 2.500 10 2.500 12 0v-4.500"/><path d="M22 9v6"/>',
+  star:'<path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1.050 5.900L12 16.900l-5.250 2.800 1.050-5.900L3.500 9.700l5.900-.8z"/>',
+  coffee:'<path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 10h1.500a2.500 2.500 0 0 1 0 5H17"/><path d="M8 3v3M12 3v3"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c5 5 5 13 0 18-5-5-5-13 0-18z"/>',
+  heart:'<path d="M12 20S3.500 15 3.500 9A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 8.500 2c0 6-8.500 11-8.500 11z"/>',
+  work:'<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/>'
+};
+const fSvg=i=>'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(FI[i]||FI.folder)+'</svg>';
+/* a folder nobody dressed yet has the colour its name gives it */
+const fLook=f=>({c:Number.isInteger(f.c)&&COVER_COLORS[f.c]?f.c:hashStr(f.name)%COVER_COLORS.length,i:FI[f.i]?f.i:'folder'});
+const fBadge=f=>{const l=fLook(f);return '<span class="fbadge" style="background:'+COVER_COLORS[l.c]+'">'+fSvg(l.i)+'</span>'};
+/* what is inside, by name: it says more than how many */
+const fInside=names=>names.length?names.slice(0,4).join(', '):'Empty';
+const plainName=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+function fRow(f,names,open,menu){return droppable(lxRow(fBadge(f),f.name,fInside(names),open,null,menu),{id:f.id})}
+/* its name, colour and icon, new or old */
+function folderForm(cur,name,others,done){
+  lxOpen(cur?'Edit folder':'New folder',true);
+  const look=cur?fLook(cur):{c:null,i:'folder'};
+  const n=el('input','lxin');n.id='lxIn';n.type='text';n.maxLength=40;n.value=cur?cur.name:name||'';n.autocomplete='off';n.placeholder='Name';n.setAttribute('enterkeyhint','done');n.setAttribute('aria-label','Folder name');
+  const err=el('p','msg bad');err.setAttribute('aria-live','polite');err.hidden=true;
+  const cs=el('div','looks'),is=el('div','looks');
+  const clean=()=>n.value.replace(/\s+/g,' ').trim(),col=()=>look.c===null?hashStr(clean())%COVER_COLORS.length:look.c;
+  const paint=()=>{
+    cs.textContent='';is.textContent='';
+    COVER_COLORS.forEach((x,k)=>{const b=el('button','look');b.type='button';b.style.background=x;b.setAttribute('aria-label','Color '+(k+1));b.setAttribute('aria-pressed',String(k===col()));b.addEventListener('click',()=>{look.c=k;paint()});cs.appendChild(b)});
+    Object.keys(FI).forEach(k=>{const b=el('button','look');b.type='button';b.innerHTML=fSvg(k);b.setAttribute('aria-label','Icon '+k);const on=k===look.i;b.setAttribute('aria-pressed',String(on));if(on){b.style.background=COVER_COLORS[col()];b.style.color='#fff'}b.addEventListener('click',()=>{look.i=k;paint()});is.appendChild(b)});
+  };
+  const save=()=>{const v=clean();if(!v){err.textContent='Give it a name first.';err.hidden=false;n.focus();return}
+    if(others.some(o=>plainName(o)===plainName(v))){err.textContent='You already have a folder with that name.';err.hidden=false;return}
+    lxClose(true);done({name:v,c:col(),i:look.i})};
+  n.addEventListener('input',()=>{err.hidden=true;if(look.c===null)paint()});
+  n.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();save()}});
+  const acts=el('div','lxacts'),no=el('button','linkbtn','Cancel'),ok=el('button','primary','Save');no.type=ok.type='button';
+  no.addEventListener('click',()=>lxClose());ok.addEventListener('click',save);acts.append(no,ok);
+  paint();$('lxBody').append(n,err,el('p','muted small','Color'),cs,el('p','muted small','Icon'),is,acts);
+  if(!n.value)try{n.focus({preventScroll:true})}catch(e){}
+}
+/* the Library's folders */
+const LIBF=(l=>Array.isArray(l)?l.filter(f=>f&&f.name):[])(load('lexiflow.libfolders',[]));
+const saveLibf=()=>save('lexiflow.libfolders',LIBF);
+let LIBM=new Map();
+/* every folder a reading names exists; the ones from before (Collection) come in on their own */
+function libSync(){
+  LIBM=new Map(LIBF.map(f=>[f.name,f]));let ch=false;
+  docs.forEach(d=>{if(d.col&&!LIBM.has(d.col)){const f={name:d.col,at:0};LIBF.push(f);LIBM.set(d.col,f);ch=true}});
+  if(ch)saveLibf();
+}
+function libFolders(){
+  libSync();const m=new Map(LIBF.map(f=>[f.name,{id:f.name,name:f.name,c:f.c,i:f.i,docs:[],last:f.at||0}]));
+  docs.forEach(d=>{if(!d.col)return;const f=m.get(d.col);f.docs.push(d);f.last=Math.max(f.last,d.updatedAt||0)});
+  return [...m.values()].sort((a,b)=>b.last-a.last);
+}
+function libNewFolder(name,then){folderForm(null,name,LIBF.map(f=>f.name),f=>{LIBF.push(Object.assign(f,{at:Date.now()}));saveLibf();if(then)then(f.name);else redrawHome()})}
+function lexNewFolder(name,then){folderForm(null,name,LEX.folders.map(f=>f.name),f=>{const n=Object.assign({id:lxId('f'),at:Date.now()},f);LEX.folders.push(n);saveLex();if(then)then(n.id);else redrawHome()})}
+/* one thing on its way to a folder: the same for the menu, the finger and the list */
+const docMove=d=>({title:d.title,icon:'<i style="background:'+colorFor(d)+'"></i>',cur:d.col||null,root:'Library',places:libFolders(),go:to=>moveDoc(d,to),make:name=>libNewFolder(name,to=>moveDoc(d,to))});
+const noteMove=n=>({title:n.title,icon:LXI.note,cur:n.folder||null,root:'Lexicon',places:LEX.folders.slice().sort((a,b)=>lxFolderAt(b)-lxFolderAt(a)),go:to=>lxMove(n,to),make:name=>lexNewFolder(name,to=>lxMove(n,to))});
 function docMenu(d){
   lxAsk(d.title,[
-    {label:'Move to…',sub:true,run:()=>moveSheet(d.title,colPlaces(),d.col||null,'Library',to=>moveDoc(d,to),name=>moveDoc(d,name.slice(0,40).trim()))},
-    {label:d.done?'Mark as unfinished':'Mark as finished',run:()=>markDoc(d,!d.done)},
-    {label:'Edit',run:()=>editReading(d.id)},
-    {label:'Archive',danger:true,run:()=>{const e=archiveSrc('doc',d);redrawHome();srcToast([e])}}
+    {label:'Move to…',sub:true,ic:LXI.move,run:()=>moveSheet(docMove(d))},
+    {label:d.done?'Mark as unfinished':'Mark as finished',ic:d.done?LXI.undo:LXI.check,run:()=>markDoc(d,!d.done)},
+    {label:'Edit',ic:LXI.edit,run:()=>editReading(d.id)},
+    {label:'Archive',ic:LXI.archive,danger:true,run:()=>{const e=archiveSrc('doc',d);redrawHome();srcToast([e])}}
   ]);
 }
 /* its place is kept: unfinished again, it goes on from where you were */
@@ -1318,7 +1438,6 @@ function markDoc(d,done){
   const was=d.done;d.done=done;saveDocs();redrawHome();
   toast(done?'Marked as finished':'Marked as unfinished','Undo',()=>{d.done=was;saveDocs();redrawHome()});
 }
-const colPlaces=()=>collections().map(c=>({id:c.name,name:c.name}));
 function moveDoc(d,to){
   const col=d.col,ord=d.ord;if((col||null)===to)return;
   if(to)d.col=to;else delete d.col;delete d.ord;saveDocs();redrawHome();
@@ -1327,47 +1446,45 @@ function moveDoc(d,to){
 /* a folder of the Library */
 function colMenu(name){
   lxAsk(name,[
-    {label:'Rename',run:()=>lxName('Rename folder',name,to=>{
-      to=to.slice(0,40).trim();if(to===name)return;
-      if(docs.some(d=>d.col===to)){toast('You already have a folder called '+to);return}
-      docs.forEach(d=>{if(d.col===name)d.col=to});
-      /* what is archived from it comes back to the same folder */
-      let a=false;ARCH.forEach(e=>{if(e.src==='doc'&&e.o.col===name){e.o.col=to;a=true}});
-      saveDocs();if(a)saveArch();if(homeCol===name)homeCol=to;redrawHome()})},
-    {label:'Archive',danger:true,run:()=>{
-      const es=docs.filter(d=>d.col===name).map(d=>archiveSrc('doc',d)),at=homeCol;
-      if(homeCol===name)homeCol=undefined;redrawHome();if(es.length)srcToast(es,()=>{homeCol=at})}}
+    {label:'Name, color and icon',ic:LXI.look,run:()=>{const f=LIBF.find(x=>x.name===name);if(!f)return;
+      folderForm(f,'',LIBF.filter(x=>x!==f).map(x=>x.name),n=>{
+        const to=n.name;Object.assign(f,n);saveLibf();
+        if(to!==name){docs.forEach(d=>{if(d.col===name)d.col=to});
+          /* what is archived from it comes back to the same folder */
+          let a=false;ARCH.forEach(e=>{if(e.src==='doc'&&e.o.col===name){e.o.col=to;a=true}});
+          saveDocs();if(a)saveArch();if(homeCol===name)homeCol=to}
+        redrawHome()})}},
+    {label:'Archive',ic:LXI.archive,danger:true,run:()=>{
+      const es=docs.filter(d=>d.col===name).map(d=>archiveSrc('doc',d)),at=homeCol,k=LIBF.findIndex(f=>f.name===name),f=LIBF[k];
+      if(k>=0){LIBF.splice(k,1);saveLibf()}if(homeCol===name)homeCol=undefined;redrawHome();
+      const undo=()=>{if(f&&!LIBF.some(x=>x.name===f.name)){LIBF.splice(Math.min(k,LIBF.length),0,f);saveLibf()}homeCol=at};
+      if(es.length)srcToast(es,undo);else toast('Empty folder removed','Undo',()=>{undo();redrawHome()})}}
   ]);
 }
 /* "Move to…": the way that works with five folders or five hundred. Search first, the latest used on top,
    where it is now marked, and a new folder without leaving. */
-function moveSheet(title,places,cur,root,go,make){
-  lxOpen('Move "'+title+'" to');const body=$('lxBody');
+function moveSheet(m){
+  lxOpen('Move "'+m.title+'" to');const body=$('lxBody');
   const q=el('input','lxin lxfind');q.type='search';q.placeholder='Search folders';q.autocomplete='off';q.setAttribute('aria-label','Search folders');
   const box=el('div','stack');box.style.gap='8px';
-  const plain=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-  const row=(label,here,fn)=>{const b=el('button','lxitem');b.type='button';b.appendChild(el('span',null,label));
+  const row=(icon,label,here,fn)=>{const b=el('button','lxitem');b.type='button';b.insertAdjacentHTML('beforeend',icon);b.appendChild(el('span','lxl',label));
     if(here){b.appendChild(el('span','lxhere','here'));b.setAttribute('aria-disabled','true')}
     else b.addEventListener('click',()=>{lxClose(true);fn()});box.appendChild(b)};
   const draw=()=>{
-    const typed=q.value.replace(/\s+/g,' ').trim(),t=plain(typed),hits=places.filter(p=>!t||plain(p.name).includes(t));box.textContent='';
-    if(!t)row(root+' · no folder',cur===null,()=>go(null));
-    hits.slice(0,60).forEach(p=>row(p.name,p.id===cur,()=>go(p.id)));
+    const typed=q.value.replace(/\s+/g,' ').trim(),t=plainName(typed),hits=m.places.filter(p=>!t||plainName(p.name).includes(t));box.textContent='';
+    if(!t)row(LXI.up,m.root+' · no folder',m.cur===null,()=>m.go(null));
+    hits.slice(0,60).forEach(p=>row(fBadge(p),p.name,p.id===m.cur,()=>m.go(p.id)));
     if(hits.length>60)box.appendChild(el('p','muted small','Type its name to find the others.'));
-    if(!t)row('+ New folder',false,()=>lxName('New folder','',make));
-    else if(!places.some(p=>plain(p.name)===t))row('+ New folder "'+typed+'"',false,()=>make(typed));
+    if(!t)row(LXI.plus,'New folder',false,()=>m.make(''));
+    else if(!m.places.some(p=>plainName(p.name)===t))row(LXI.plus,'New folder "'+typed+'"',false,()=>m.make(typed));
   };
   q.addEventListener('input',draw);draw();body.append(q,box);
 }
 /* ---------- library: shelves by folder, covers, grid or list ---------- */
 const COVER_COLORS=['#2E6B57','#4352C4','#8A4B2D','#3B3F4A','#7A3E73','#2F6E8F','#9A5B12','#5B4BB7','#A23B4B','#3F6B2A'];
 function hashStr(t){let h=0;for(const ch of String(t))h=(h*31+ch.charCodeAt(0))|0;return Math.abs(h)}
-const colorFor=d=>COVER_COLORS[hashStr(d.col||d.title||'')%COVER_COLORS.length];
-function collections(){
-  const m=new Map();
-  docs.forEach(d=>{if(!d.col)return;const c=m.get(d.col)||{name:d.col,docs:[],last:0};c.docs.push(d);c.last=Math.max(c.last,d.updatedAt||0);m.set(d.col,c)});
-  return [...m.values()].sort((a,b)=>b.last-a.last);
-}
+/* a reading wears the colour of its folder; on its own, the one its title gives it */
+const colorFor=d=>{const f=d.col&&LIBM.get(d.col);return COVER_COLORS[f?fLook(f).c:hashStr(d.col||d.title||'')%COVER_COLORS.length]};
 const byRecent=list=>list.slice().sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
 /* a book's chapters keep the book's order; anything else goes most recent first */
 /* 2.34.0 brought a book in as one reading per chapter (marked with ord). From 2.34.1 a book is one reading:
@@ -1386,10 +1503,10 @@ function joinSplitBooks(){
   if(changed)saveDocs();
 }
 const inOrder=list=>list.length&&list.every(d=>typeof d.ord==='number'&&d.col&&d.col===list[0].col)?list.slice().sort((a,b)=>a.ord-b.ord):byRecent(list);
-function shortMeta(d){return d.done?'Finished':pct(d)?pct(d)+'%':'New'}
+function shortMeta(d){return d.done?'Finished':d.bi||d.ms?'Reading':'New'}
 function cover(d,cls){
   const c=el('div','cover'+(cls?' '+cls:''));c.style.background=colorFor(d);
-  c.appendChild(el('span','k',d.col||(d.sample?'Sample':'Reading')));
+  if(d.col||d.sample)c.appendChild(el('span','k',d.col||'Sample'));
   c.appendChild(el('span','t',d.title));
   const pb=el('span','pb'),i=el('i');i.style.width=pct(d)+'%';pb.appendChild(i);c.appendChild(pb);
   return c;
@@ -1398,7 +1515,7 @@ function tile(d){
   const c=el('div','tile'),b=el('button','tileb'),m=el('div','tmeta');b.type='button';b.setAttribute('aria-label',d.title+', '+shortMeta(d));
   b.appendChild(cover(d));b.addEventListener('click',()=>openDoc(d.id));
   m.append(el('span','m',shortMeta(d)),moreBtn('Options for '+d.title,()=>docMenu(d)));
-  c.append(b,m);return holdable(c,()=>docMenu(d));
+  c.append(b,m);return holdable(c,()=>docMenu(d),()=>docMove(d));
 }
 function hero(d){
   const c=el('div','hero');c.appendChild(cover(d,'sm'));
@@ -1410,23 +1527,31 @@ function hero(d){
   const mini=el('div','mini'),fill=el('i');fill.style.width=pct(d)+'%';mini.appendChild(fill);info.appendChild(mini);
   const b=el('button','primary','Continue');b.type='button';b.addEventListener('click',()=>openDoc(d.id));
   const a=el('div','acts');a.appendChild(b);info.appendChild(a);
-  c.append(info,moreBtn('Options for '+d.title,()=>docMenu(d)));return holdable(c,()=>docMenu(d));
+  c.append(info,moreBtn('Options for '+d.title,()=>docMenu(d)));return holdable(c,()=>docMenu(d),()=>docMove(d));
 }
 function shelf(name,list,colKey){
   const s=el('section','shelf');
-  const h=el('div','shead');const t=el('h2',null,name);t.appendChild(el('span','cnt',' '+list.length));h.appendChild(t);
-  const all=el('button','linkbtn','See all');all.type='button';all.addEventListener('click',()=>{homeCol=colKey;renderHome();window.scrollTo(0,0)});
-  const r=el('div','sheadr');r.appendChild(all);if(colKey)r.appendChild(moreBtn('Options for '+name,()=>colMenu(colKey)));h.appendChild(r);
-  s.appendChild(h);if(colKey)holdable(h,()=>colMenu(colKey));
+  const h=el('div','shead');h.appendChild(el('h2',null,name));
+  const all=el('button','linkbtn','See all');all.type='button';all.addEventListener('click',()=>{homeCol=colKey;renderHome();window.scrollTo(0,0)});h.appendChild(all);
+  s.appendChild(h);
   const row=el('div','srow');inOrder(list).forEach(d=>row.appendChild(tile(d)));s.appendChild(row);
   return s;
 }
+/* new, reading or finished: the same three words on the cover and in the filter */
+let libState='All';
+function stateChips(){
+  const ch=el('div','chips');ch.setAttribute('role','group');ch.setAttribute('aria-label','Show');
+  ['All','New','Reading','Finished'].forEach(k=>{const b=el('button','chip',k);b.type='button';b.setAttribute('aria-pressed',String(libState===k));b.addEventListener('click',()=>{libState=k;redrawHome()});ch.appendChild(b)});
+  return ch;
+}
+const inState=d=>libState==='All'||shortMeta(d)===libState;
+const noneInState=()=>el('p','muted',libState==='New'?'Nothing new here.':libState==='Reading'?'You are not in the middle of anything here.':'Nothing finished here yet.');
 let homeCol; /* undefined = library home, null = all readings, 'name' = one collection, '' = not in a collection */
 function renderCollection(h){
   const all=homeCol===null,none=homeCol==='';
-  const list=(all||none?byRecent:inOrder)(docs.filter(d=>all?true:none?!d.col:d.col===homeCol));
+  const list=(all||none?byRecent:inOrder)(docs.filter(d=>(all?true:none?!d.col:d.col===homeCol)&&inState(d)));
   const top=el('div','row');
-  const back=el('button','linkbtn','‹ Library');back.type='button';back.addEventListener('click',()=>{homeCol=undefined;renderHome()});
+  const back=el('button','linkbtn','‹ Library');back.type='button';back.addEventListener('click',()=>{homeCol=undefined;libState='All';renderHome()});
   top.appendChild(back);
   const tg=el('div','viewtg');
   [['grid','Grid','<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'],['list','List','<path d="M8 6h12"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/>']].forEach(([v,l,d])=>{
@@ -1436,12 +1561,9 @@ function renderCollection(h){
   });
   if(!all&&!none)tg.appendChild(moreBtn('Folder options',()=>colMenu(homeCol)));
   top.appendChild(tg);h.appendChild(top);
-  const hd=el('div','stack');hd.style.gap='4px';
-  hd.appendChild(el('h1',null,all?'All readings':none?'Other readings':homeCol));
-  const fin=list.filter(d=>d.done).length;
-  const book=!all&&!none&&list.length&&list.every(d=>typeof d.ord==='number');
-  hd.appendChild(el('p','muted small',list.length+(book?' chapter':' reading')+(list.length===1?'':'s')+(fin?' · '+fin+' finished':'')));
-  h.appendChild(hd);
+  const hd=el('div','fhead');if(!all&&!none)hd.insertAdjacentHTML('beforeend',fBadge(LIBM.get(homeCol)));
+  hd.appendChild(el('h1',null,all?'All readings':none?'Not in a folder':homeCol));h.append(hd,stateChips());
+  if(!list.length){h.appendChild(libState==='All'?el('p','muted','Nothing here yet. Hold a reading and bring it, or add one with "+ New reading".'):noneInState());return}
   if((settings.libView||'grid')==='grid'){const g=el('div','grid');list.forEach(d=>g.appendChild(tile(d)));h.appendChild(g)}
   else{const st=el('div','stack');list.forEach(d=>st.appendChild(docCard(d,false)));h.appendChild(st)}
 }
@@ -1472,6 +1594,7 @@ function renderHome(){
     h.appendChild(fab);return;
   }
   h.appendChild(fab);
+  libSync();if(homeCol&&!LIBM.has(homeCol))homeCol=undefined;
   if(homeCol!==undefined){renderCollection(h);return}
   const sorted=byRecent(docs);
   if(settings.homeStyle==='list'){
@@ -1479,15 +1602,16 @@ function renderHome(){
     if(sorted.length>1){const s2=el('div','stack');s2.appendChild(el('h2','label','Your library'));sorted.slice(1).forEach(d=>s2.appendChild(docCard(d,false)));h.appendChild(s2)}
     return;
   }
-  h.appendChild(hero(sorted[0]));
-  const cols=collections(),loose=docs.filter(d=>!d.col);
-  if(cols.length){
-    const ch=el('div','chips');
-    [[null,'All']].concat(cols.map(c=>[c.name,c.name])).forEach(([k,l])=>{const b=el('button','chip',l);b.type='button';b.setAttribute('aria-pressed','false');b.addEventListener('click',()=>{homeCol=k;renderHome();window.scrollTo(0,0)});ch.appendChild(b)});
-    h.appendChild(ch);
-    cols.forEach(c=>h.appendChild(shelf(c.name,c.docs,c.name)));
-    if(loose.length)h.appendChild(shelf('Other readings',loose,''));
-  }else h.appendChild(shelf('Your library',docs,null));
+  /* what you are in the middle of; looking something up in a finished one does not take its place */
+  const going=sorted.find(d=>!d.done);if(going)h.appendChild(hero(going));
+  h.appendChild(stateChips());
+  if(libState!=='All'){const l=sorted.filter(inState);if(!l.length)h.appendChild(noneInState());else{const g=el('div','grid');l.forEach(d=>g.appendChild(tile(d)));h.appendChild(g)}return}
+  const fs=libFolders(),loose=docs.filter(d=>!d.col),sec=el('section','stack');sec.style.gap='10px';
+  const sh=el('div','secrow'),nf=el('button','linkbtn','+ New folder');nf.type='button';nf.addEventListener('click',()=>libNewFolder(''));
+  sh.append(el('h2','label','Folders'),nf);sec.appendChild(sh);
+  fs.forEach(f=>sec.appendChild(fRow(f,inOrder(f.docs).map(d=>d.title),()=>{homeCol=f.name;libState='All';renderHome();window.scrollTo(0,0)},()=>colMenu(f.name))));
+  h.appendChild(sec);
+  if(loose.length)h.appendChild(shelf(fs.length?'Not in a folder':'Your library',loose,fs.length?'':null));
 }
 const homeTab=()=>settings.homeTab==='notebook'||settings.homeTab==='lexicon'?settings.homeTab:'library';
 /* ---------- the Notebook ---------- */
@@ -1524,7 +1648,7 @@ function toast(msg,act,fn,done,ms){
   if(TOAST.done){const d=TOAST.done;TOAST.done=null;d()}
   const t=$('toast');$('toastMsg').textContent=msg;const b=$('toastAct');b.hidden=!act;b.textContent=act||'';
   TOAST.fn=fn||null;TOAST.done=done||null;clearTimeout(TOAST.t);
-  const bar=$('bar');t.style.bottom=(view==='reader'&&bar&&!bar.hidden?bar.offsetHeight+16:24)+'px';
+  const bar=$('bar');t.style.bottom=(view==='reader'&&bar&&!bar.hidden?bar.offsetHeight+16:view==='home'&&document.querySelector('#home .fab')?92:24)+'px';
   t.hidden=false;TOAST.t=setTimeout(toastEnd,ms||5000);
 }
 function toastEnd(){clearTimeout(TOAST.t);$('toast').hidden=true;TOAST.fn=null;const d=TOAST.done;TOAST.done=null;if(d)d()}
@@ -1535,12 +1659,13 @@ function archiveSrc(kind,o){
   const cards=srcCards(o.id);
   cards.forEach(c=>{const v=vocab[c.k];if(!v)return;v.uses=v.uses.filter(x=>x!==c.u);if(!v.uses.length)delete vocab[c.k]});
   if(kind==='doc'){docs=docs.filter(x=>x!==o);saveDocs()}else{LEX.notes=LEX.notes.filter(x=>x!==o);saveLex()}
-  const e={src:kind,o,cards,at:Date.now()};ARCH.push(e);saveArch();save('lexiflow.vocab',vocab);vocabRefresh();return e;
+  const e={src:kind,o,cards,at:Date.now()},fold=kind==='doc'&&o.col&&LIBF.find(f=>f.name===o.col);if(fold)e.fold=Object.assign({},fold);ARCH.push(e);saveArch();save('lexiflow.vocab',vocab);vocabRefresh();return e;
 }
 /* back home with all its cards; a note whose folder is gone comes back as a loose note */
 function restoreSrc(e){
   const i=ARCH.indexOf(e);if(i<0)return false;ARCH.splice(i,1);const o=e.o;
-  if(e.src==='doc'){if(!docs.some(d=>d.id===o.id))docs.push(o);saveDocs()}
+  if(e.src==='doc'){if(o.col&&e.fold&&!LIBF.some(f=>f.name===o.col)){LIBF.push(Object.assign({},e.fold,{name:o.col}));saveLibf()}
+    if(!docs.some(d=>d.id===o.id))docs.push(o);saveDocs()}
   else{if(o.folder&&!LEX.folders.some(f=>f.id===o.folder))o.folder=null;if(!LEX.notes.some(n=>n.id===o.id))LEX.notes.push(o);saveLex()}
   e.cards.forEach(c=>{const v=vocab[c.k]||(vocab[c.k]={t:c.t,at:c.u.at||Date.now(),uses:[]});
     if(!v.uses.some(x=>x.id===c.u.id||(x.src&&x.src.id===o.id&&sameSent(x.s,c.u.s))))v.uses.push(c.u)});
@@ -1818,7 +1943,7 @@ function nbCard(k,u,e){
   card.append(body,side);return card;
 }
 function cardMenu(k,u){
-  lxAsk(vocab[k]?vocab[k].t:k,[{label:'Archive',danger:true,run:()=>{const y=window.scrollY,e=archiveUse(k,u.id,'removed');vocabChanged();window.scrollTo(0,y);archivedToast(e)}}]);
+  lxAsk(vocab[k]?vocab[k].t:k,[{label:'Archive',ic:LXI.archive,danger:true,run:()=>{const y=window.scrollY,e=archiveUse(k,u.id,'removed');vocabChanged();window.scrollTo(0,y);archivedToast(e)}}]);
 }
 /* studying one saved item: the same reader as any reading, with that text alone. It is not a reading of the Library:
    nothing is added there, and "‹" goes back to the Notebook. */
@@ -1870,23 +1995,36 @@ const lxNote=id=>LEX.notes.find(n=>n.id===id)||null;
 const lxNotesIn=id=>LEX.notes.filter(n=>(n.folder||null)===id).sort((a,b)=>b.at-a.at);
 /* a folder is as recent as the latest of itself and its notes */
 const lxFolderAt=f=>Math.max(f.at,...lxNotesIn(f.id).map(n=>n.at));
+const fSvg0=d=>'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>';
 const LXI={
   folder:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   note:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>',
-  pin:'<svg class="lxpin" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-label="Pinned"><path d="M15 3l6 6-3 1-4 4 1 5-2 1-4-4-5 5-1-1 5-5-4-4 1-2 5 1 4-4z"/></svg>',
+  pin:'<svg class="lxpin" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M15 3l6 6-3 1-4 4 1 5-2 1-4-4-5 5-1-1 5-5-4-4 1-2 5 1 4-4z"/></svg>',
   more:'<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  up:fSvg0('<path d="M12 19V6"/><path d="M6 11l6-6 6 6"/>'),
+  plus:fSvg0('<path d="M12 5v14M5 12h14"/>'),
+  move:fSvg0('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h7"/><path d="M12.500 10.500L15 13l-2.500 2.500"/>'),
+  check:fSvg0('<circle cx="12" cy="12" r="9"/><path d="M8.500 12.200l2.400 2.400 4.600-5"/>'),
+  undo:fSvg0('<path d="M4 9h10a5 5 0 0 1 0 10H9"/><path d="M8 5L4 9l4 4"/>'),
+  edit:fSvg0('<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>'),
+  archive:fSvg0('<rect x="3" y="4" width="18" height="5" rx="1.500"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/>'),
+  look:fSvg0('<path d="M12 3a9 9 0 1 0 0 18c1.500 0 2-1 1.500-2.200-.6-1.400.3-2.800 1.900-2.800H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10z"/><path d="M8 11h.01M11 7.500h.01M15.500 8.500h.01"/>'),
+  pin2:fSvg0('<path d="M15 3l6 6-3 1-4 4 1 5-2 1-4-4-5 5M9 16l-4-4 1-2 5 1 4-4"/>'),
+  unpin:fSvg0('<path d="M15 3l6 6-3 1-4 4 1 5-2 1-4-4-5 5M9 16l-4-4 1-2 5 1 4-4"/><path d="M4 4l16 16"/>'),
   chev:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>'
 };
-function lxRow(icon,name,meta,onOpen,extra,menu){
+function lxRow(icon,name,meta,onOpen,extra,menu,move){
   const r=el('div','lxrow'),b=el('button','lxmain');b.type='button';b.insertAdjacentHTML('beforeend',icon);
   const tx=el('span','lxtx');tx.append(el('span','lxname',name));if(meta)tx.append(el('span','lxmeta',meta));b.appendChild(tx);
-  if(extra)b.insertAdjacentHTML('beforeend',extra);
-  b.addEventListener('click',onOpen);r.append(b,moreBtn('Options for '+name,menu));return holdable(r,menu);
+  b.addEventListener('click',onOpen);r.appendChild(b);if(extra)r.appendChild(extra);r.appendChild(moreBtn('Options for '+name,menu));return holdable(r,menu,move);
 }
 function lxNoteRow(n,showFolder){
   const f=n.folder&&lxFolder(n.folder);
-  return lxRow(LXI.note,n.title,showFolder?(f?f.name:'Loose note'):'',()=>{LXV.note=n.id;renderHome();window.scrollTo(0,0)},n.pin?LXI.pin:'',()=>lxNoteMenu(n));
+  return lxRow(LXI.note,n.title,showFolder?(f?f.name:'Loose note'):'',()=>{LXV.note=n.id;renderHome();window.scrollTo(0,0)},n.pin?pinBtn(n):null,()=>lxNoteMenu(n),()=>noteMove(n));
 }
+/* the pin is a switch: touching it takes it off */
+function pinBtn(n){const b=el('button','iconbtn pinb');b.type='button';b.innerHTML=LXI.pin;b.setAttribute('aria-label','Unpin '+n.title);b.title='Unpin';b.addEventListener('click',()=>pinNote(n,0));return b}
+function pinNote(n,at){const was=n.pin;n.pin=at;saveLex();redrawHome();toast(at?'Pinned':'Unpinned','Undo',()=>{n.pin=was;saveLex();redrawHome()})}
 function lxMoreBtn(label,onClick){const b=el('button','iconbtn');b.type='button';b.setAttribute('aria-label',label);b.title=label;b.innerHTML=LXI.more;b.addEventListener('click',onClick);return b}
 function renderLexicon(h){
   if(LXV.note&&!lxNote(LXV.note))LXV.note=null;
@@ -1894,8 +2032,8 @@ function renderLexicon(h){
   if(LXV.note){renderLexNote(h);return}
   if(LXV.folder!==undefined){renderLexFolder(h);return}
   const fab=el('button','fab','+ New');fab.type='button';fab.addEventListener('click',()=>lxAsk('New',[
-    {label:'Folder',run:()=>lxName('New folder','',name=>{LEX.folders.push({id:lxId('f'),name,at:Date.now()});saveLex();renderHome()})},
-    {label:'Note',run:()=>lxNewNote(null)}]));
+    {label:'Folder',ic:LXI.folder,run:()=>lexNewFolder('')},
+    {label:'Note',ic:LXI.note,run:()=>lxNewNote(null)}]));
   h.appendChild(fab);
   if(!LEX.folders.length&&!LEX.notes.length){
     h.appendChild(el('h1',null,'Your Lexicon is empty.'));
@@ -1907,8 +2045,8 @@ function renderLexicon(h){
   const pins=LEX.notes.filter(n=>n.pin).sort((a,b)=>b.pin-a.pin);
   if(pins.length){st.appendChild(el('h2','label','Pinned'));pins.forEach(n=>st.appendChild(lxNoteRow(n,true)))}
   const fs=LEX.folders.slice().sort((a,b)=>lxFolderAt(b)-lxFolderAt(a));
-  if(fs.length){st.appendChild(el('h2','label','Folders'));fs.forEach(f=>{const c=lxNotesIn(f.id).length;
-    st.appendChild(lxRow(LXI.folder,f.name,c+(c===1?' note':' notes'),()=>{LXV.folder=f.id;renderHome();window.scrollTo(0,0)},'',()=>lxFolderMenu(f)))})}
+  if(fs.length){st.appendChild(el('h2','label','Folders'));fs.forEach(f=>
+    st.appendChild(fRow(f,lxNotesIn(f.id).map(n=>n.title),()=>{LXV.folder=f.id;renderHome();window.scrollTo(0,0)},()=>lxFolderMenu(f))))}
   /* a pinned loose note shows once, up in Pinned (inside a folder it is always listed) */
   const loose=lxNotesIn(null).filter(n=>!n.pin);
   if(loose.length){st.appendChild(el('h2','label','Loose notes'));loose.forEach(n=>st.appendChild(lxNoteRow(n,false)))}
@@ -1916,8 +2054,8 @@ function renderLexicon(h){
 }
 function lxFolderMenu(f){
   lxAsk(f.name,[
-    {label:'Rename',run:()=>lxName('Rename folder',f.name,name=>{f.name=name;f.at=Date.now();saveLex();redrawHome()})},
-    {label:'Archive',danger:true,run:()=>{
+    {label:'Name, color and icon',ic:LXI.look,run:()=>folderForm(f,'',LEX.folders.filter(x=>x!==f).map(x=>x.name),n=>{Object.assign(f,n);f.at=Date.now();saveLex();redrawHome()})},
+    {label:'Archive',ic:LXI.archive,danger:true,run:()=>{
       /* like everything else: its notes go to Archived with their cards, and Undo brings the folder back */
       const es=lxNotesIn(f.id).map(n=>archiveSrc('note',n)),at=LEX.folders.indexOf(f);
       LEX.folders=LEX.folders.filter(x=>x!==f);saveLex();LXV.folder=undefined;redrawHome();
@@ -1931,7 +2069,7 @@ function renderLexFolder(h){
   const back=el('button','linkbtn','‹ Lexicon');back.type='button';back.addEventListener('click',()=>{LXV.folder=undefined;renderHome()});
   top.append(back,lxMoreBtn('Folder options',()=>lxFolderMenu(f)));
   h.appendChild(top);
-  const hd=el('div','stack');hd.style.gap='4px';hd.append(el('h1',null,f.name),el('p','muted small',list.length+(list.length===1?' note':' notes')));h.appendChild(hd);
+  const hd=el('div','fhead');hd.insertAdjacentHTML('beforeend',fBadge(f));hd.appendChild(el('h1',null,f.name));h.appendChild(hd);
   const fab=el('button','fab','+ Note');fab.type='button';fab.addEventListener('click',()=>lxNewNote(f.id));h.appendChild(fab);
   const st=el('div','stack');st.style.gap='10px';st.style.paddingBottom='84px';
   if(!list.length)st.appendChild(el('p','muted','No notes here yet. "+ Note" adds one.'));
@@ -1955,11 +2093,10 @@ function renderLexNote(h){
 }
 function lxNoteMenu(n){
   lxAsk(n.title,[
-    {label:'Move to…',sub:true,run:()=>moveSheet(n.title,LEX.folders.slice().sort((a,b)=>lxFolderAt(b)-lxFolderAt(a)),n.folder||null,'Lexicon',id=>lxMove(n,id),
-      name=>{const f={id:lxId('f'),name,at:Date.now()};LEX.folders.push(f);lxMove(n,f.id)})},
-    {label:n.pin?'Unpin':'Pin',run:()=>{n.pin=n.pin?0:Date.now();saveLex();redrawHome()}},
-    {label:'Rename',run:()=>lxName('Rename note',n.title,t=>{n.title=t;n.at=Date.now();saveLex();redrawHome()})},
-    {label:'Archive',danger:true,run:()=>{const e=archiveSrc('note',n);LXV.note=null;redrawHome();srcToast([e])}}
+    {label:'Move to…',sub:true,ic:LXI.move,run:()=>moveSheet(noteMove(n))},
+    {label:n.pin?'Unpin':'Pin',ic:n.pin?LXI.unpin:LXI.pin2,run:()=>pinNote(n,n.pin?0:Date.now())},
+    {label:'Rename',ic:LXI.edit,run:()=>lxName('Rename note',n.title,t=>{n.title=t;n.at=Date.now();saveLex();redrawHome()})},
+    {label:'Archive',ic:LXI.archive,danger:true,run:()=>{const e=archiveSrc('note',n);LXV.note=null;redrawHome();srcToast([e])}}
   ]);
 }
 function lxMove(n,id){
@@ -2246,7 +2383,7 @@ function lxAsk(title,items,pre){
   items.forEach((it,i)=>{
     /* a line before what can't be undone, like the menus people already know */
     if(it.danger&&items.length>2&&i>0)$('lxBody').appendChild(el('div','lxsep'));
-    const b=el('button','lxitem'+(it.danger?' danger':'')+(it.sub?' sub':''),it.label);b.type='button';if(it.cur)b.setAttribute('aria-current','true');
+    const b=el('button','lxitem'+(it.danger?' danger':'')+(it.sub?' sub':''));b.type='button';if(it.ic)b.insertAdjacentHTML('beforeend',it.ic);b.appendChild(el('span','lxl',it.label));if(it.cur)b.setAttribute('aria-current','true');
     /* the sheet closes first; a choice that asks again reopens it with the next question */
     b.addEventListener('click',()=>{LX.open=false;$('lxScrim').classList.remove('open');$('lxSheet').classList.remove('open');$('lxScrim').hidden=true;$('lxSheet').hidden=true;it.run()});
     $('lxBody').appendChild(b)});
@@ -2265,7 +2402,7 @@ function lxName(title,value,done){
 $('lxScrim').addEventListener('click',()=>lxClose());
 let editingId=null;
 const findDoc=id=>docs.find(x=>x.id===id)||null;
-function fillCols(){const l=$('colList');l.textContent='';collections().forEach(c=>{const o=document.createElement('option');o.value=c.name;l.appendChild(o)})}
+function fillCols(){const l=$('colList');l.textContent='';libFolders().forEach(c=>{const o=document.createElement('option');o.value=c.name;l.appendChild(o)})}
 function newReading(){
   editingId=null;$('editHead').textContent='New reading';$('saveDoc').textContent='Save and read';
   $('docTitle').value='';$('docSub').value='';$('docCol').value=homeCol||'';fillCols();$('docText').value='';$('editErr').textContent='';show('editor');$('docText').focus();
@@ -2376,7 +2513,8 @@ function openDoc(id){
     (b.type==='li'?list:page).appendChild(node);
   });
   d.nb=P.segs.length;
-  if(d.done){d.bi=0;d.ms=0;d.done=false}
+  /* opening it puts it first in its row; a finished one stays finished until you say otherwise */
+  if(!d.temp){d.updatedAt=Date.now();saveDocs()}
   P.i=Math.max(0,Math.min(d.bi||0,P.segs.length-1));
   show('reader');
   setActive(P.i);
@@ -2651,14 +2789,15 @@ function unfinish(){if(P.finished){P.finished=false;setActive(P.i)}}
 /* Play after the end starts the reading over from the top. */
 function restart(){
   P.finished=false;
-  if(P.doc){P.doc.done=false;P.doc.bi=0;P.doc.ms=0;P.doc.updatedAt=Date.now();saveDocs()}
+  if(P.doc){P.doc.bi=0;P.doc.ms=0;P.doc.updatedAt=Date.now();saveDocs()}
   P.segs.forEach(s=>{s.el.classList.remove('past');s.sentEls.forEach(e=>e.classList.remove('past'));(s.spans||[]).forEach(e=>e.classList.remove('past'));(s.gaps||[]).forEach(e=>e.classList.remove('past'));s.wpast=false});
   window.scrollTo({top:0,behavior:reduced?'auto':'smooth'});
   playSeg(0,0,true);
 }
 function play(){
   if(SH.waiting){shadowSkip();return}
-  if(P.finished||(P.doc&&P.doc.done&&!(P.loaded===P.i&&audio.src&&!audio.ended&&audio.currentTime>0))){restart();return}
+  /* only from the very end does it start over: anywhere else it plays from there */
+  if(P.finished||(P.doc&&P.doc.done&&P.i===P.segs.length-1&&!(P.doc.bi===P.i&&P.doc.ms>0)&&!(P.loaded===P.i&&audio.src&&!audio.ended&&audio.currentTime>0))){restart();return}
   if(P.loaded===P.i&&audio.src){P.playing=true;updateBtn();note('');audio.playbackRate=settings.rate;audio.play().catch(()=>{P.playing=false;updateBtn()})}
   else playSeg(P.i,(P.doc&&P.doc.bi===P.i)?(P.doc.ms||0):0,true);
 }
@@ -3038,7 +3177,7 @@ $('clearAudio').addEventListener('click',async()=>{
   await idbClear().catch(()=>{});refreshUsage();
 });
 $('exportBtn').addEventListener('click',()=>{
-  const data=JSON.stringify({app:'lexiflow',version:1,exportedAt:new Date().toISOString(),docs},null,2);
+  const data=JSON.stringify({app:'lexiflow',version:1,exportedAt:new Date().toISOString(),docs,folders:LIBF},null,2);
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
   a.download='lexiflow-library.json';document.body.appendChild(a);a.click();a.remove();
   $('libMsg').textContent='Exported '+docs.length+' reading'+(docs.length===1?'':'s')+'.';$('libMsg').className='msg ok';
@@ -3058,6 +3197,7 @@ $('importFile').addEventListener('change',async e=>{
       if(!cur){docs.push(x);added++}
       else if((x.updatedAt||0)>(cur.updatedAt||0)){Object.assign(cur,x);updated++}
     });
+    if(Array.isArray(data.folders)){data.folders.forEach(f=>{if(f&&typeof f.name==='string'&&f.name&&!LIBF.some(x=>x.name===f.name))LIBF.push({name:f.name,c:f.c,i:f.i,at:f.at||0})});saveLibf()}
     saveDocs();
     m.textContent='Imported: '+added+' new, '+updated+' updated.';m.className='msg ok';
   }catch(err){m.textContent='That file is not a LexiFlow library.';m.className='msg bad'}
@@ -3428,7 +3568,7 @@ $('bFoot').addEventListener('change',e=>{settings.ball.foot=e.target.checked;sav
 $('bReset').addEventListener('click',()=>{settings.ball.btns=BALL_DEF.btns.slice();saveSettings();paintBallSettings()});
 
 /* ---------- wiring ---------- */
-$('brand').addEventListener('click',()=>{homeCol=undefined;renderHome();show('home')});
+$('brand').addEventListener('click',()=>{homeCol=undefined;libState='All';renderHome();show('home')});
 $('settingsBtn').addEventListener('click',openSettings);
 $('closeSettings').addEventListener('click',()=>{renderHome();show('home')});
 /* leaving the editor with something typed or pasted asks first, by button or by the back gesture */
@@ -4376,6 +4516,7 @@ $('back').addEventListener('click',()=>{renderHome();show('home')});
 function goBack(){
   if(ED.editing){edSetMode(false);return true}
   if(TX.open){txClose();return true}
+  if(LX.open){lxClose();return true}
   if(RP.open){closeReaderPicker();return true}
   if(ADD.open){closeAdd();return true}
   if(!$('sheet').hidden){closeSheet();return true}
@@ -4384,9 +4525,8 @@ function goBack(){
   if(view==='reader'){renderHome();show('home');return true}
   if(view==='editor')return leaveEditor()||true;
   if(view==='settings'){renderHome();show('home');return true}
-  if(view==='home'&&homeCol!==undefined){homeCol=undefined;renderHome();window.scrollTo(0,0);return true}
+  if(view==='home'&&homeCol!==undefined){homeCol=undefined;libState='All';renderHome();window.scrollTo(0,0);return true}
   if(view==='home'&&homeTab()==='notebook'&&NBA){NBA=false;renderHome();window.scrollTo(0,0);return true}
-  if(LX.open){lxClose();return true}
   if(view==='home'&&homeTab()==='lexicon'&&LXV.note){LXV.note=null;renderHome();window.scrollTo(0,0);return true}
   if(view==='home'&&homeTab()==='lexicon'&&LXV.folder!==undefined){LXV.folder=undefined;renderHome();window.scrollTo(0,0);return true}
   if(view==='home'&&homeTab()!=='library'){settings.homeTab='library';saveSettings();renderHome();window.scrollTo(0,0);return true}
