@@ -60,7 +60,7 @@ button:disabled{opacity:.55;cursor:default}
 .toast button{background:none;border:0;padding:2px 0;color:#FAC775;font:inherit;font-weight:700}
 .nbarch{display:block;margin:6px auto 28px;color:var(--muted)}
 .arow{display:flex;gap:20px;margin-top:8px}
-.arow .restore{color:var(--accent)}
+.arow .restore,.fohead .restore{color:var(--accent)}
 .arow .forever{color:var(--bad)}
 .nbfrom{font-size:12px;color:var(--muted)}
 .nbsec{font-size:13px;font-weight:600;color:var(--muted);margin:14px 0 2px}
@@ -455,6 +455,12 @@ button.nbsrc{color:var(--accent);font-weight:600;display:flex;gap:4px;max-width:
 .fcard .fohead{padding:4px 4px 4px 14px}
 .fcard .fonone{padding:0 14px 14px}
 .fcard .lxrow{border:0;border-top:1px solid var(--line);border-radius:0}
+.afold,.afold *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.afold .foname{cursor:default;min-height:60px}
+.afold .fohead{padding-right:14px}
+.afold .afn{display:block;overflow:hidden;text-overflow:ellipsis}
+.afold .nbsrc{font-weight:400;margin:0}
+.afold .nbcard{border:0;border-top:1px solid var(--line);border-radius:0;background:none}
 .fcard .foall{display:block;width:100%;min-height:46px;border-top:1px solid var(--line);text-align:left;padding:0 14px}
 .secrow{display:flex;align-items:center;justify-content:space-between;min-height:44px}
 /* choosing how a folder looks */
@@ -966,7 +972,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.43.1';
+const VERSION='2.43.2';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1662,7 +1668,9 @@ const homeTab=()=>settings.homeTab==='notebook'||settings.homeTab==='lexicon'?se
 /* Where a saved item shows up is never stored: it is looked up in the readings each time, like the bands on the page,
    so deleting a reading can't leave a broken link behind. */
 function vocabRe(k){return new RegExp('(?<![\\p{L}\\p{N}])'+k.split(' ').map(esc).join('\\s+')+'(?![\\p{L}\\p{N}])','iu')}
-function vocabWhere(k){const re=vocabRe(k);return byRecent(docs).filter(d=>re.test(String(d.raw||'').replace(/[’‘]/g,"'")))}
+/* what a note or a reading says once drawn: bold, italics and the like don't count when looking for a phrase */
+const mdPlain=t=>String(t||'').replace(/\\([!-\/:-@\[-`{-~])|[*`]+|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu,(m,c)=>c||'').replace(/[’‘]/g,"'");
+function vocabWhere(k){const re=vocabRe(k);return byRecent(docs).filter(d=>re.test(mdPlain(d.raw)))}
 /* 2.37.1: one bank, and each source keeps its own USE of a word: the sentence, what it means there, its colour.
    "run" saved in a novel (correr) and in a Busuu lesson (dirigir) is one word with two uses; nobody picks one for you.
      vocab[key] = {t, at, uses:[{id, src:{kind:'doc'|'note', id, title}|null, s, m, c, at}]}
@@ -1703,14 +1711,26 @@ function archiveSrc(kind,o){
   const cards=srcCards(o.id);
   cards.forEach(c=>{const v=vocab[c.k];if(!v)return;v.uses=v.uses.filter(x=>x!==c.u);if(!v.uses.length)delete vocab[c.k]});
   if(kind==='doc'){docs=docs.filter(x=>x!==o);saveDocs()}else{LEX.notes=LEX.notes.filter(x=>x!==o);saveLex()}
-  const e={src:kind,o,cards,at:Date.now()},fold=kind==='doc'&&o.col&&LIBF.find(f=>f.name===o.col);if(fold)e.fold=Object.assign({},fold);ARCH.push(e);saveArch();save('lexiflow.vocab',vocab);vocabRefresh();return e;
+  const e={src:kind,o,cards,at:Date.now()},fold=kind==='doc'?o.col&&LIBF.find(f=>f.name===o.col):o.folder&&lxFolder(o.folder);if(fold)e.fold=Object.assign({},fold);ARCH.push(e);saveArch();save('lexiflow.vocab',vocab);vocabRefresh();return e;
 }
-/* back home with all its cards; a note whose folder is gone comes back as a loose note */
+/* the folder something archived belongs to, if it is alive now: the same one, or one with its name */
+function archHome(e){
+  const o=e.o,same=(l,n)=>l.find(f=>plainName(f.name)===plainName(n))||null;
+  if(e.src==='doc')return o.col?LIBF.find(f=>f.name===o.col)||same(LIBF,o.col):null;
+  return o.folder?lxFolder(o.folder)||(e.fold?same(LEX.folders,e.fold.name):null):null;
+}
+/* back home with all its cards and inside its folder: into the living one, never a second one with that name;
+   if it is gone, it comes back with its colour and icon, holding only what was restored */
 function restoreSrc(e){
   const i=ARCH.indexOf(e);if(i<0)return false;ARCH.splice(i,1);const o=e.o;
-  if(e.src==='doc'){if(o.col&&e.fold&&!LIBF.some(f=>f.name===o.col)){LIBF.push(Object.assign({},e.fold,{name:o.col}));saveLibf()}
-    if(!docs.some(d=>d.id===o.id))docs.push(o);saveDocs()}
-  else{if(o.folder&&!LEX.folders.some(f=>f.id===o.folder))o.folder=null;if(!LEX.notes.some(n=>n.id===o.id))LEX.notes.push(o);saveLex()}
+  let f=archHome(e);
+  if(e.src==='doc'){
+    if(o.col){if(!f){f=Object.assign({},e.fold,{name:o.col,at:Date.now()});LIBF.push(f);saveLibf()}o.col=f.name}
+    if(!docs.some(d=>d.id===o.id))docs.push(o);saveDocs();
+  }else{
+    if(o.folder){if(!f&&e.fold){f=Object.assign({},e.fold,{id:o.folder,at:Date.now()});LEX.folders.push(f)}o.folder=f?f.id:null}
+    if(!LEX.notes.some(n=>n.id===o.id))LEX.notes.push(o);saveLex();
+  }
   e.cards.forEach(c=>{const v=vocab[c.k]||(vocab[c.k]={t:c.t,at:c.u.at||Date.now(),uses:[]});
     if(!v.uses.some(x=>x.id===c.u.id||(x.src&&x.src.id===o.id&&sameSent(x.s,c.u.s))))v.uses.push(c.u)});
   saveArch();save('lexiflow.vocab',vocab);vocabRefresh();return true;
@@ -1836,7 +1856,7 @@ function ctxLine(k,s){
    Both choices remember where you left them. */
 let NBA=false;
 /* "Archived ›": at the end of the Notebook, quiet, always in the same place */
-function archLink(h){const b=el('button','linkbtn nbarch','Archived ›');b.type='button';b.addEventListener('click',()=>{NBA=true;renderHome();window.scrollTo(0,0)});h.appendChild(b)}
+function archLink(h){const b=el('button','linkbtn nbarch','Archived ›');b.type='button';b.addEventListener('click',()=>{NBA=true;ARCHALL.clear();renderHome();window.scrollTo(0,0)});h.appendChild(b)}
 /* a few of its words, in their colours: enough to recognise it, the same with three cards or three thousand */
 function archChips(cards){
   const box=el('div','achips'),seen=new Set();
@@ -1845,13 +1865,15 @@ function archChips(cards){
   if(new Set(cards.map(c=>c.k)).size>seen.size)box.appendChild(el('span','achip more','and more'));
   return box;
 }
+const archFold=e=>archHome(e)||(e.src==='doc'?e.o.col?Object.assign({},e.fold,{name:e.o.col}):null:e.o.folder&&e.fold||null);
 function archSrcCard(e){
   const o=e.o,card=el('div','nbcard asrc'),body=el('div','nbbody');
   body.append(el('div','nbt',o.title||'Untitled'),el('span','nbsrc',e.src==='doc'?'From your Library':'From your Lexicon'));
+  if(archFold(e))body.lastChild.remove();
   if(e.cards.length)body.appendChild(archChips(e.cards));
   const row=el('div','arow'),r=el('button','linkbtn restore','Restore'),d=el('button','linkbtn forever','Delete forever');r.type=d.type='button';
-  r.addEventListener('click',()=>{restoreSrc(e);renderHome();
-    toast('Restored','See it',()=>{NBA=false;if(e.src==='doc')openDoc(o.id);else openLexNote(o.id)})});
+  r.addEventListener('click',()=>{const f=archFold(e);restoreSrc(e);renderHome();
+    toast('Restored'+(f?' in '+f.name:''),'See it',()=>{NBA=false;if(e.src==='doc')openDoc(o.id);else openLexNote(o.id)})});
   const gone=()=>{e.gone=true;renderHome();
     toast('Deleted forever','Undo',()=>{delete e.gone;renderHome()},()=>{const i=ARCH.indexOf(e);if(i>=0&&e.gone){ARCH.splice(i,1);saveArch()}})};
   d.addEventListener('click',()=>{
@@ -1868,6 +1890,22 @@ function archSrcCard(e){
   });
   row.append(r,d);body.appendChild(row);card.appendChild(body);return card;
 }
+/* what was archived from one folder waits together: bring back one thing, or all of it */
+const ARCHALL=new Set();
+function archFolder(g){
+  const s=el('section','fopen fcard afold'),h=el('div','fohead'),b=el('div','foname');
+  b.insertAdjacentHTML('beforeend',fBadge(g.f));
+  const t=el('span');t.append(el('span','afn',g.f.name),el('span','nbsrc',g.src==='doc'?'From your Library':'From your Lexicon'));b.appendChild(t);h.appendChild(b);
+  if(g.es.length>1){const a=el('button','linkbtn restore','Restore all');a.type='button';a.addEventListener('click',()=>{
+    let name=g.f.name;g.es.slice().reverse().forEach(restoreSrc);renderHome();
+    toast('Restored in '+name,'See it',()=>{NBA=false;const o=g.es[0].o;
+      if(g.src==='doc'){settings.homeTab='library';homeCol=o.col;libState='All'}else{settings.homeTab='lexicon';LXV.note=null;LXV.folder=o.folder}
+      saveSettings();renderHome();window.scrollTo(0,0)})});h.appendChild(a)}
+  s.appendChild(h);
+  const all=ARCHALL.has(g.k);(all?g.es:g.es.slice(0,3)).forEach(e=>s.appendChild(archSrcCard(e)));
+  if(!all&&g.es.length>3){const a=seeAll(()=>{ARCHALL.add(g.k);renderHome()});a.classList.add('foall');s.appendChild(a)}
+  return s;
+}
 function renderArchived(h){
   const back=el('button','linkbtn nbback','‹ Notebook');back.type='button';back.addEventListener('click',()=>{NBA=false;renderHome();window.scrollTo(0,0)});h.appendChild(back);
   h.appendChild(el('h1',null,'Archived'));
@@ -1876,7 +1914,9 @@ function renderArchived(h){
   if(srcs.length){
     h.appendChild(el('div','nbsec','Readings and notes'));
     const ss=el('div','stack');ss.style.gap='10px';ss.style.paddingBottom='8px';
-    srcs.forEach(e=>ss.appendChild(archSrcCard(e)));h.appendChild(ss);
+    const gs=new Map();
+    srcs.forEach(e=>{const f=archFold(e),k=f?e.src+':'+plainName(f.name):e;if(!gs.has(k))gs.set(k,{k,f,src:e.src,es:[]});gs.get(k).es.push(e)});
+    gs.forEach(g=>ss.appendChild(g.f?archFolder(g):archSrcCard(g.es[0])));h.appendChild(ss);
   }
   if(!list.length)return;
   if(srcs.length)h.appendChild(el('div','nbsec','Cards'));
@@ -1931,9 +1971,9 @@ function renderNotebook(h){
 }
 /* where a use lives now: its reading or note, if it still has the word; null when only the snapshot is left */
 function useLive(k,u){
-  if(!u.src)return null;const re=vocabRe(k),n=t=>String(t||'').replace(/[’‘]/g,"'");
-  if(u.src.kind==='doc'){const d=docs.find(x=>x.id===u.src.id);return d&&re.test(n(d.raw))?{title:d.title,open:()=>openAtVocab(d.id,k,u.s)}:null}
-  if(u.src.kind==='note'){const x=lxNote(u.src.id);return x&&re.test(n(x.md))?{title:noteTitle(x),open:()=>openLexNote(x.id)}:null}
+  if(!u.src)return null;const re=vocabRe(k);
+  if(u.src.kind==='doc'){const d=docs.find(x=>x.id===u.src.id);return d&&re.test(mdPlain(d.raw))?{title:d.title,open:()=>openAtVocab(d.id,k,u.s)}:null}
+  if(u.src.kind==='note'){const x=lxNote(u.src.id);return x&&re.test(mdPlain(x.md))?{title:noteTitle(x),open:()=>openLexNote(x.id)}:null}
   return null;
 }
 /* "Notebook ›" in the box: the Notebook showing only this word's cards (one per sentence), with a chip that says so.
