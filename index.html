@@ -475,6 +475,11 @@ button.nbsrc{color:var(--accent);font-weight:600;display:flex;gap:4px;max-width:
 .drop .fbadge{width:32px;height:32px;border-radius:9px}
 [data-drop].over{outline:3px solid var(--accent);outline-offset:1px}
 .carried{opacity:.35}
+/* the place it will take: an outline the size of the thing, in the middle of the others */
+.carried.slot{opacity:1;background:none;outline:2px dashed var(--accent);outline-offset:-3px;border-radius:14px}
+.carried.slot>*{visibility:hidden}
+.holding .srow{scroll-snap-type:none}
+button,.fab{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .ghost2{position:fixed;left:0;top:0;z-index:41;pointer-events:none;max-width:240px;display:flex;align-items:center;gap:8px;background:var(--card);color:var(--text);border:1px solid var(--accent);border-radius:14px;padding:10px 14px;font-weight:700;font-size:14px;box-shadow:0 12px 28px rgba(0,0,0,.4)}
 .ghost2>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ghost2 i{width:14px;height:20px;border-radius:3px;flex:none}
@@ -972,7 +977,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.43.3';
+const VERSION='2.44.0';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1319,7 +1324,7 @@ function show(name){
   window.scrollTo(0,0);
 }
 function pct(d){return d.done?100:d.nb?Math.round(Math.min(d.nb,(d.bi||0)+(d.done?1:0))/d.nb*100):0}
-function docCard(d,primary){
+function docCard(d,primary,g){
   const c=el('div','card'),left=el('div'),t=el('div','title',d.title);
   if(d.sample)t.appendChild(el('span','tag','Sample'));
   left.appendChild(t);
@@ -1334,14 +1339,55 @@ function docCard(d,primary){
     c.addEventListener('click',e=>{if(!e.target.closest('button'))openDoc(d.id)});
     left.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openDoc(d.id)}});
   }
-  act.append(moreBtn('Options for '+d.title,()=>docMenu(d)));
-  c.append(left,act);holdable(c,()=>docMenu(d),()=>docMove(d));
+  const menu=()=>docMenu(d,g&&g.place);act.append(moreBtn('Options for '+d.title,menu));
+  c.append(left,act);holdable(c,menu,()=>docMove(d));if(g)sortable(c,d,g);
   return c;
 }
 /* ---------- actions: the same menu for everything (2.41.0) ----------
    A short tap opens the thing. Holding it, or its three dots, opens its actions right there, without going in.
    One listener for the whole home, however many things there are: each one only says which menu is its own. */
 const HOLD=new WeakMap();
+/* ---------- your own order (2.44.0) ----------
+   A place (a folder, the loose ones) goes latest first until you move something in it. From then on each thing keeps
+   its spot (o.pos, small = first) whatever you do to it; what arrives new comes in first. Archived things keep theirs. */
+const hasPos=o=>typeof o.pos==='number';
+const kept=l=>l.some(hasPos);
+const placed=(l,when)=>l.slice().sort((a,b)=>hasPos(a)&&hasPos(b)?a.pos-b.pos:hasPos(a)?1:hasPos(b)?-1:when(b)-when(a));
+/* something new in a place somebody arranged goes first; in any other, latest first already says where */
+function arrive(o,others){const l=others.filter(x=>x!==o);if(kept(l))o.pos=l.reduce((m,x)=>hasPos(x)&&x.pos<m?x.pos:m,Infinity)-1024;else delete o.pos}
+/* o goes right after prev (or right before next); only its own number changes, so what is archived still fits */
+function putAt(l,o,prev,next){
+  const all=()=>l.forEach((x,k)=>{x.pos=(k+1)*1024});
+  const k=l.findIndex(hasPos);if(k<0)all();else for(let j=k-1;j>=0;j--)l[j].pos=l[j+1].pos-1024;
+  l=l.filter(x=>x!==o);const i=prev?l.indexOf(prev)+1:next?Math.max(0,l.indexOf(next)):0,a=l[i-1],b=l[i];
+  if(a&&b&&b.pos-a.pos<.001){l.splice(i,0,o);all();return}
+  o.pos=a&&b?(a.pos+b.pos)/2:a?a.pos+1024:b?b.pos-1024:1024;
+}
+const snapPos=l=>{const m=l.map(o=>[o,o.pos,o.pin]);return()=>m.forEach(([o,p,q])=>{if(p===undefined)delete o.pos;else o.pos=p;if(q!==undefined)o.pin=q})};
+const docsIn=col=>inOrder(docs.filter(d=>(d.col||null)===col));
+const docPlace=col=>({list:()=>docsIn(col),put:(o,a,b)=>{putAt(docsIn(col),o,a,b);saveDocs()},save:()=>saveDocs()});
+const notePlace=id=>{const list=()=>lxNotesIn(id).filter(n=>id!==null||!n.pin);return{list,put:(o,a,b)=>{putAt(list(),o,a,b);saveLex()},save:()=>saveLex()}};
+/* Pinned was always in the order you pinned: moving one only changes that order */
+const pinPlace=()=>({list:lxPins,put:(o,a,b)=>{const l=lxPins(),top=Math.max(Date.now()-1,...l.map(n=>n.pin)),r=l.filter(x=>x!==o);
+  r.splice(a?r.indexOf(a)+1:b?Math.max(0,r.indexOf(b)):0,0,o);r.forEach((n,k)=>{n.pin=top-k});saveLex()},save:()=>saveLex()});
+/* for a list of two hundred: straight to the top or the bottom, from its menu */
+function endItems(o,place){
+  if(!place)return[];const l=place.list(),i=l.indexOf(o);if(i<0||l.length<2)return[];
+  const go=(a,b,msg)=>{const back=snapPos(l);place.put(o,a,b);redrawHome();toast(msg,'Undo',()=>{back();place.save();redrawHome()})};
+  const out=[];if(i>0)out.push({label:'Move to top',ic:LXI.top,run:()=>go(null,l[0],'Moved to the top')});
+  if(i<l.length-1)out.push({label:'Move to bottom',ic:LXI.bottom,run:()=>go(l[l.length-1],null,'Moved to the bottom')});
+  return out;
+}
+/* back to how every folder starts; only offered where somebody arranged something */
+function latestItem(place,mine){
+  if(!kept(place.list()))return[];
+  return[{label:'Latest first',ic:LXI.latest,run:()=>{const l=place.list().concat(ARCH.filter(e=>e.src&&mine(e)).map(e=>e.o)),back=snapPos(l);
+    l.forEach(o=>{delete o.pos});place.save();saveArch();redrawHome();toast('Latest first','Undo',()=>{back();place.save();saveArch();redrawHome()})}}];
+}
+/* a thing that can change places with the ones beside it; dir: a column (y), a row (x), a grid (xy) */
+const SORT=new WeakMap();
+const sorter=(place,dir)=>({place,dir});
+function sortable(node,o,g){SORT.set(node,{o,g});return node}
 function holdable(node,menu,move){node.dataset.hold='';HOLD.set(node,{menu,move});return node}
 /* where something can be let go: a folder's row, or the bar that comes to the finger */
 const DROP=new WeakMap();
@@ -1351,10 +1397,12 @@ function moreBtn(label,onClick){const b=lxMoreBtn(label,onClick);b.classList.add
 function redrawHome(){const y=window.scrollY;renderHome();window.scrollTo(0,y)}
 (function(){
   const home=$('home');let H=null,eat=0;
-  const stop=()=>{if(!H)return null;const h=H;H=null;clearTimeout(h.t);h.node.classList.remove('lift','carried');
+  const stop=()=>{if(!H)return null;const h=H;H=null;clearTimeout(h.t);cancelAnimationFrame(h.raf);h.node.classList.remove('lift','carried','slot');document.body.classList.remove('holding');
     if(h.ghost){h.ghost.remove();h.bar.remove()}if(h.over)h.over.classList.remove('over');return h};
+  /* the finger was taken away by the phone: everything goes back where it was */
+  const drop0=()=>{const h=H;if(h&&h.sort)slide(h,h.from);stop()};
   home.addEventListener('pointerdown',e=>{
-    stop();eat=0;if(e.button>0||!e.isPrimary)return;
+    drop0();eat=0;if(e.button>0||!e.isPrimary)return;
     const node=e.target.closest('[data-hold]');if(!node||e.target.closest('.iconbtn,.nbplay,.nbsrc,.linkbtn,.primary,.ghost'))return;
     H={node,id:e.pointerId,x:e.clientX,y:e.clientY,up:false};
     H.t=setTimeout(()=>{if(!H)return;H.up=true;node.classList.add('lift');if(navigator.vibrate)navigator.vibrate(12)},400);
@@ -1364,31 +1412,70 @@ function redrawHome(){const y=window.scrollY;renderHome();window.scrollTo(0,y)}
   /* it leaves its place: a small copy travels with the finger, and the places to leave it come to the top */
   const carry=()=>{
     const m=H.m=HOLD.get(H.node).move(),cur=m.cur,bar=H.bar=el('div','dropbar');
-    H.node.classList.remove('lift');H.node.classList.add('carried');
+    H.node.classList.remove('lift');H.node.classList.add('carried');document.body.classList.add('holding');
     const add=(icon,label,to)=>{const b=el('div','drop');b.insertAdjacentHTML('beforeend',icon);b.appendChild(el('span',null,label));bar.appendChild(droppable(b,to))};
     if(cur!==null)add(LXI.up,m.root,{id:null});
     m.places.filter(p=>p.id!==cur).slice(0,3).forEach(p=>add(fBadge(p),p.name,{id:p.id}));
     add(LXI.move,'Move to…',{more:true});
     const g=H.ghost=el('div','ghost2');g.insertAdjacentHTML('beforeend',m.icon);g.appendChild(el('span',null,m.title));
     document.body.append(bar,g);
+    const so=SORT.get(H.node);if(so){const l=mates(H.node,so.g);if(l.length>1){H.sort=so;H.from=l.indexOf(H.node);H.node.classList.add('slot')}}
+    H.raf=requestAnimationFrame(edge);
+  };
+  const mates=(node,g)=>[...node.parentNode.children].filter(x=>{const q=SORT.get(x);return q&&q.g===g});
+  /* where each one rests, even while it is still sliding there */
+  const box=n=>{const p=n.offsetParent||document.body,r=p.getBoundingClientRect(),l=r.left+n.offsetLeft-n.parentNode.scrollLeft,t=r.top+n.offsetTop;return{l,t,r:l+n.offsetWidth,b:t+n.offsetHeight}};
+  /* the others make room. The one being held never leaves the page: its neighbours step to its other side */
+  const slide=(h,to)=>{
+    const l=mates(h.node,h.sort.g),at=l.indexOf(h.node);if(at===to)return;
+    const was=new Map(l.map(n=>[n,box(n)]));
+    if(to<at)h.node.after(...l.slice(to,at));else h.node.before(...l.slice(at+1,to+1));
+    if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+    l.forEach(n=>{if(n===h.node)return;const a=was.get(n),b=box(n),x=a.l-b.l,y=a.t-b.t;if(x||y)n.animate([{transform:'translate('+x+'px,'+y+'px)'},{transform:'none'}],{duration:160,easing:'ease-out'})});
+  };
+  /* which spot the finger is over; far from the list, it goes back to its own */
+  const spot=(x,y)=>{
+    const g=H.sort.g,l=mates(H.node,g),bs=l.map(box),near=48;
+    if(x<Math.min(...bs.map(b=>b.l))-near||x>Math.max(...bs.map(b=>b.r))+near||y<Math.min(...bs.map(b=>b.t))-near||y>Math.max(...bs.map(b=>b.b))+near)return H.from;
+    const o=l.map((n,i)=>({n,b:bs[i]})).filter(q=>q.n!==H.node);
+    const before=b=>g.dir==='y'?y<(b.t+b.b)/2:g.dir==='x'?x<(b.l+b.r)/2:y<b.t||(y<b.b&&x<(b.l+b.r)/2);
+    const k=o.findIndex(q=>before(q.b));return k<0?o.length:k;
+  };
+  const follow=()=>{
+    const w=H.ghost.offsetWidth,x=Math.max(8,Math.min(innerWidth-w-8,H.px-w/2));
+    H.ghost.style.transform='translate('+x+'px,'+(H.py+14)+'px)';
+    const t=document.elementFromPoint(H.px,H.py),n=t&&t.closest('[data-drop]'),to=n&&DROP.get(n),ok=to&&(to.more||to.id!==H.m.cur)?n:null;
+    if(ok!==H.over){if(H.over)H.over.classList.remove('over');if(ok){ok.classList.add('over');if(navigator.vibrate)navigator.vibrate(6)}H.over=ok}
+    if(H.sort)slide(H,ok||(t&&t.closest('.dropbar'))?H.from:spot(H.px,H.py));
+  };
+  /* going towards an edge, the list moves on its own, faster the closer the finger is; lifting something
+     that was already there doesn't move it */
+  const edge=()=>{
+    if(!H||!H.ghost)return;const zone=70,top=H.bar.offsetHeight,push=(d)=>Math.ceil(Math.min(1,d/zone)*11);let moved=false;
+    const row=H.sort&&H.sort.g.dir==='x'?H.node.parentNode:null,rr=row&&row.getBoundingClientRect(),inRow=!!rr&&H.py>rr.top&&H.py<rr.bottom;
+    /* sideways along a row of covers, the page itself stays put */
+    const v=inRow?0:H.py>innerHeight-zone&&H.py>H.y+8?push(H.py-innerHeight+zone):H.py>top&&H.py<top+zone&&H.py<H.y-8&&window.scrollY>0?-push(top+zone-H.py):0;
+    if(v){const y=window.scrollY;window.scrollBy(0,v);moved=window.scrollY!==y}
+    if(inRow){const z=44,q=H.px>innerWidth-z&&H.px>H.x+8?push(H.px-innerWidth+z):H.px<z&&H.px<H.x-8?-push(z-H.px):0,x=row.scrollLeft;if(q){row.scrollLeft+=q;moved=moved||row.scrollLeft!==x}}
+    if(moved)follow();H.raf=requestAnimationFrame(edge);
   };
   /* before it lifts, a finger that moves is scrolling, not holding */
   document.addEventListener('pointermove',e=>{
     if(!H||e.pointerId!==H.id)return;
     const far=Math.hypot(e.clientX-H.x,e.clientY-H.y)>10;
-    if(H.off)return;
+    if(H.off)return;H.px=e.clientX;H.py=e.clientY;
     if(!H.ghost){if(!far)return;if(!H.up){stop();return}
       /* a folder is not carried: it settles back, and letting go does nothing */
       if(!HOLD.get(H.node).move){H.off=true;H.node.classList.remove('lift');return}carry()}
-    const w=H.ghost.offsetWidth,x=Math.max(8,Math.min(innerWidth-w-8,e.clientX-w/2));
-    H.ghost.style.transform='translate('+x+'px,'+(e.clientY+14)+'px)';
-    const t=document.elementFromPoint(e.clientX,e.clientY),n=t&&t.closest('[data-drop]'),to=n&&DROP.get(n),ok=to&&(to.more||to.id!==H.m.cur)?n:null;
-    if(ok!==H.over){if(H.over)H.over.classList.remove('over');if(ok){ok.classList.add('over');if(navigator.vibrate)navigator.vibrate(6)}H.over=ok}
+    follow();
   });
-  document.addEventListener('pointercancel',stop);
+  document.addEventListener('pointercancel',drop0);
   document.addEventListener('pointerup',e=>{if(!H||e.pointerId!==H.id)return;const h=stop();if(!h.up)return;
     eat=Date.now()+350;if(h.off)return;
-    if(h.ghost){const to=h.over&&DROP.get(h.over);if(!to)return;if(to.more)moveSheet(h.m);else h.m.go(to.id);return}
+    if(h.ghost){const to=h.over&&DROP.get(h.over);
+      if(to){if(to.more)moveSheet(h.m);else h.m.go(to.id);return}
+      if(h.sort){const l=mates(h.node,h.sort.g),i=l.indexOf(h.node),ob=n=>n?SORT.get(n).o:null;if(i!==h.from)h.sort.g.place.put(h.sort.o,ob(l[i-1]),ob(l[i+1]))}
+      return}
     if(h.node.isConnected)HOLD.get(h.node).menu()});
   /* the tap that ends a hold does not also open the thing */
   document.addEventListener('click',e=>{if(eat&&Date.now()<eat){eat=0;e.preventDefault();e.stopImmediatePropagation()}},true);
@@ -1470,9 +1557,9 @@ function lexNewFolder(name,then){folderForm(null,name,LEX.folders.map(f=>f.name)
 /* one thing on its way to a folder: the same for the menu, the finger and the list */
 const docMove=d=>({title:d.title,icon:'<i style="background:'+colorFor(d)+'"></i>',cur:d.col||null,root:'Library',places:libFolders(),go:to=>moveDoc(d,to),make:name=>libNewFolder(name,to=>moveDoc(d,to))});
 const noteMove=n=>({title:n.title,icon:LXI.note,cur:n.folder||null,root:'Lexicon',places:LEX.folders.slice().sort((a,b)=>lxFolderAt(b)-lxFolderAt(a)),go:to=>lxMove(n,to),make:name=>lexNewFolder(name,to=>lxMove(n,to))});
-function docMenu(d){
+function docMenu(d,place){
   lxAsk(d.title,[
-    {label:'Move to…',sub:true,ic:LXI.move,run:()=>moveSheet(docMove(d))},
+    {label:'Move to…',sub:true,ic:LXI.move,run:()=>moveSheet(docMove(d))},...endItems(d,place),
     {label:d.done?'Mark as unfinished':'Mark as finished',ic:d.done?LXI.undo:LXI.check,run:()=>markDoc(d,!d.done)},
     {label:'Edit',ic:LXI.edit,run:()=>editReading(d.id)},
     {label:'Archive',ic:LXI.archive,danger:true,run:()=>{const e=archiveSrc('doc',d);redrawHome();srcToast([e])}}
@@ -1484,9 +1571,9 @@ function markDoc(d,done){
   toast(done?'Marked as finished':'Marked as unfinished','Undo',()=>{d.done=was;saveDocs();redrawHome()});
 }
 function moveDoc(d,to){
-  const col=d.col,ord=d.ord;if((col||null)===to)return;
-  if(to)d.col=to;else delete d.col;delete d.ord;saveDocs();redrawHome();
-  toast('Moved to '+(to||'Library'),'Undo',()=>{if(col)d.col=col;else delete d.col;if(ord!==undefined)d.ord=ord;saveDocs();redrawHome()});
+  const col=d.col,ord=d.ord,back=snapPos([d]);if((col||null)===to)return;
+  if(to)d.col=to;else delete d.col;delete d.ord;arrive(d,docsIn(to||null));saveDocs();redrawHome();
+  toast('Moved to '+(to||'Library'),'Undo',()=>{if(col)d.col=col;else delete d.col;if(ord!==undefined)d.ord=ord;back();saveDocs();redrawHome()});
 }
 /* a folder of the Library */
 function colMenu(name){
@@ -1499,6 +1586,7 @@ function colMenu(name){
           let a=false;ARCH.forEach(e=>{if(e.src==='doc'&&e.o.col===name){e.o.col=to;a=true}});
           saveDocs();if(a)saveArch();if(homeCol===name)homeCol=to}
         redrawHome()})}},
+    ...latestItem(docPlace(name),e=>e.src==='doc'&&e.o.col===name),
     {label:'Archive',ic:LXI.archive,danger:true,run:()=>{
       const es=docs.filter(d=>d.col===name).map(d=>archiveSrc('doc',d)),at=homeCol,k=LIBF.findIndex(f=>f.name===name),f=LIBF[k];
       if(k>=0){LIBF.splice(k,1);saveLibf()}if(homeCol===name)homeCol=undefined;redrawHome();
@@ -1547,7 +1635,7 @@ function joinSplitBooks(){
   });
   if(changed)saveDocs();
 }
-const inOrder=list=>list.length&&list.every(d=>typeof d.ord==='number'&&d.col&&d.col===list[0].col)?list.slice().sort((a,b)=>a.ord-b.ord):byRecent(list);
+const inOrder=list=>list.length&&list.every(d=>typeof d.ord==='number'&&d.col&&d.col===list[0].col)?list.slice().sort((a,b)=>a.ord-b.ord):placed(list,d=>d.updatedAt||0);
 function shortMeta(d){return d.done?'Finished':d.bi||d.ms?'Reading':'New'}
 function cover(d,cls){
   const c=el('div','cover'+(cls?' '+cls:''));c.style.background=colorFor(d);
@@ -1558,11 +1646,12 @@ function cover(d,cls){
   const pb=el('span','pb'),i=el('i');i.style.width=pct(d)+'%';pb.appendChild(i);c.appendChild(pb);
   return c;
 }
-function tile(d){
+function tile(d,g){
+  const menu=()=>docMenu(d,g&&g.place);
   const c=el('div','tile'),b=el('button','tileb'),m=el('div','tmeta');b.type='button';b.setAttribute('aria-label',d.title+', '+shortMeta(d));
   b.appendChild(cover(d));b.addEventListener('click',()=>openDoc(d.id));
-  m.append(el('span','m',shortMeta(d)),moreBtn('Options for '+d.title,()=>docMenu(d)));
-  c.append(b,m);return holdable(c,()=>docMenu(d),()=>docMove(d));
+  m.append(el('span','m',shortMeta(d)),moreBtn('Options for '+d.title,menu));
+  c.append(b,m);if(g)sortable(c,d,g);return holdable(c,menu,()=>docMove(d));
 }
 function hero(d){
   const c=el('div','hero');c.appendChild(cover(d,'sm'));
@@ -1581,7 +1670,7 @@ function shelf(name,list,colKey){
   const h=el('div','shead');h.appendChild(el('h2',null,name));
   const all=el('button','linkbtn','See all');all.type='button';all.addEventListener('click',()=>{homeCol=colKey;renderHome();window.scrollTo(0,0)});h.appendChild(all);
   s.appendChild(h);
-  const row=el('div','srow');inOrder(list).forEach(d=>row.appendChild(tile(d)));s.appendChild(row);
+  const row=el('div','srow'),g=sorter(docPlace(null),'x');inOrder(list).forEach(d=>row.appendChild(tile(d,g)));s.appendChild(row);
   return s;
 }
 /* new, reading or finished: the same three words on the cover and in the filter */
@@ -1595,8 +1684,9 @@ const inState=d=>libState==='All'||shortMeta(d)===libState;
 const noneInState=()=>el('p','muted',libState==='New'?'Nothing new here.':libState==='Reading'?'You are not in the middle of anything here.':'Nothing finished here yet.');
 let homeCol; /* undefined = library home, null = all readings, 'name' = one collection, '' = not in a collection */
 function renderCollection(h){
-  const all=homeCol===null,none=homeCol==='';
-  const list=(all||none?byRecent:inOrder)(docs.filter(d=>(all?true:none?!d.col:d.col===homeCol)&&inState(d)));
+  const all=homeCol===null,none=homeCol==='',mixed=all&&docs.some(d=>d.col); /* readings of several folders together have no order of their own */
+  const so=dir=>mixed?null:sorter(docPlace(all||none?null:homeCol),dir);
+  const list=(mixed?byRecent:inOrder)(docs.filter(d=>(all?true:none?!d.col:d.col===homeCol)&&inState(d)));
   const top=el('div','row');
   const back=el('button','linkbtn','‹ Library');back.type='button';back.addEventListener('click',()=>{homeCol=undefined;libState='All';renderHome()});
   top.appendChild(back);
@@ -1611,8 +1701,8 @@ function renderCollection(h){
   const hd=el('div','fhead');if(!all&&!none)hd.insertAdjacentHTML('beforeend',fBadge(LIBM.get(homeCol)));
   hd.appendChild(el('h1',null,all?'All readings':none?'Not in a folder':homeCol));h.append(hd,stateChips());
   if(!list.length){h.appendChild(libState==='All'?el('p','muted','Nothing here yet. Hold a reading and bring it, or add one with "+ New reading".'):noneInState());return}
-  if((settings.libView||'grid')==='grid'){const g=el('div','grid');list.forEach(d=>g.appendChild(tile(d)));h.appendChild(g)}
-  else{const st=el('div','stack');list.forEach(d=>st.appendChild(docCard(d,false)));h.appendChild(st)}
+  if((settings.libView||'grid')==='grid'){const g=el('div','grid'),q=so('xy');list.forEach(d=>g.appendChild(tile(d,q)));h.appendChild(g)}
+  else{const st=el('div','stack'),q=so('y');list.forEach(d=>st.appendChild(docCard(d,false,q)));h.appendChild(st)}
 }
 
 function renderHome(){
@@ -1658,7 +1748,7 @@ function renderHome(){
   sh.append(el('h2','label','Folders'),nf);sec.appendChild(sh);
   fs.forEach(f=>{
     const open=()=>{homeCol=f.name;libState='All';renderHome();window.scrollTo(0,0)},s=fOpen('fopen',f,open,()=>colMenu(f.name),f.docs.length>0);
-    if(f.docs.length){const row=el('div','srow');inOrder(f.docs).slice(0,24).forEach(d=>row.appendChild(tile(d)));s.appendChild(row)}else s.appendChild(fNothing('reading'));
+    if(f.docs.length){const row=el('div','srow'),g=sorter(docPlace(f.name),'x');inOrder(f.docs).slice(0,24).forEach(d=>row.appendChild(tile(d,g)));s.appendChild(row)}else s.appendChild(fNothing('reading'));
     sec.appendChild(s)});
   h.appendChild(sec);
   if(loose.length)h.appendChild(shelf(fs.length?'Not in a folder':'Your library',loose,fs.length?'':null));
@@ -1728,7 +1818,7 @@ function restoreSrc(e){
     if(o.col){if(!f){f=Object.assign({},e.fold,{name:o.col,at:Date.now()});LIBF.push(f);saveLibf()}o.col=f.name}
     if(!docs.some(d=>d.id===o.id))docs.push(o);saveDocs();
   }else{
-    if(o.folder){if(!f&&e.fold){f=Object.assign({},e.fold,{id:o.folder,at:Date.now()});LEX.folders.push(f)}o.folder=f?f.id:null}
+    if(o.folder){if(!f&&e.fold){f=Object.assign({},e.fold,{id:o.folder,at:Date.now()});LEX.folders.push(f)}const id=f?f.id:null;if(id!==o.folder){o.folder=id;arrive(o,lxNotesIn(id))}}
     if(!LEX.notes.some(n=>n.id===o.id))LEX.notes.push(o);saveLex();
   }
   e.cards.forEach(c=>{const v=vocab[c.k]||(vocab[c.k]={t:c.t,at:c.u.at||Date.now(),uses:[]});
@@ -1746,7 +1836,7 @@ const srcAlive=c=>!!c&&(c.kind==='note'?LEX.notes.some(n=>n.id===c.id):docs.some
 function rescueNote(c){
   const title=String(c.title||'').trim()||'Rescued';
   let n=LEX.notes.find(x=>x.rescue===c.id);
-  if(!n){n={id:lxId('n'),title,folder:null,pin:0,at:Date.now(),md:'',rescue:c.id};LEX.notes.push(n)}
+  if(!n){n={id:lxId('n'),title,folder:null,pin:0,at:Date.now(),md:'',rescue:c.id};arrive(n,lxNotesIn(null));LEX.notes.push(n)}
   const line=String(c.s||'').trim();
   if(line&&!nlSents(n.md||'').some(x=>sameSent((n.md||'').slice(x.s,x.e),line))&&!(n.md||'').split('\n').some(l=>sameSent(l.replace(/^[-*]\s+/,''),line)))
     n.md=((n.md||'').replace(/\s+$/,'')+(n.md?'\n\n':'')+line.replace(/([*_\\`\[\]#])/g,'\\$1')).trim();
@@ -2081,7 +2171,8 @@ const lxId=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const LXV={folder:undefined,note:null}; /* folder: undefined = the Lexicon's front, an id = that folder; note: the open note's id */
 const lxFolder=id=>LEX.folders.find(f=>f.id===id)||null;
 const lxNote=id=>LEX.notes.find(n=>n.id===id)||null;
-const lxNotesIn=id=>LEX.notes.filter(n=>(n.folder||null)===id).sort((a,b)=>b.at-a.at);
+const lxNotesIn=id=>placed(LEX.notes.filter(n=>(n.folder||null)===id),n=>n.at);
+const lxPins=()=>LEX.notes.filter(n=>n.pin).sort((a,b)=>b.pin-a.pin);
 /* a folder is as recent as the latest of itself and its notes */
 const lxFolderAt=f=>Math.max(f.at,...lxNotesIn(f.id).map(n=>n.at));
 const fSvg0=d=>'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>';
@@ -2090,6 +2181,9 @@ const LXI={
   note:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>',
   pin:'<svg class="lxpin" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M15 3l6 6-3 1-4 4 1 5-2 1-4-4-5 5-1-1 5-5-4-4 1-2 5 1 4-4z"/></svg>',
   more:'<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  top:fSvg0('<path d="M5 4h14"/><path d="M12 20V9"/><path d="M7 14l5-5 5 5"/>'),
+  bottom:fSvg0('<path d="M5 20h14"/><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/>'),
+  latest:fSvg0('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   up:fSvg0('<path d="M12 19V6"/><path d="M6 11l6-6 6 6"/>'),
   plus:fSvg0('<path d="M12 5v14M5 12h14"/>'),
   move:fSvg0('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h7"/><path d="M12.500 10.500L15 13l-2.500 2.500"/>'),
@@ -2107,9 +2201,11 @@ function lxRow(icon,name,meta,onOpen,extra,menu,move){
   const tx=el('span','lxtx');tx.append(el('span','lxname',name));if(meta)tx.append(el('span','lxmeta',meta));b.appendChild(tx);
   b.addEventListener('click',onOpen);r.appendChild(b);if(extra)r.appendChild(extra);r.appendChild(moreBtn('Options for '+name,menu));return holdable(r,menu,move);
 }
-function lxNoteRow(n,showFolder){
+function lxNoteRow(n,showFolder,g){
+  const menu=()=>lxNoteMenu(n,g&&g.place);
   const f=n.folder&&lxFolder(n.folder);
-  return lxRow(LXI.note,n.title,showFolder?(f?f.name:'Loose note'):'',()=>{LXV.note=n.id;renderHome();window.scrollTo(0,0)},n.pin?pinBtn(n):null,()=>lxNoteMenu(n),()=>noteMove(n));
+  const row=lxRow(LXI.note,n.title,showFolder?(f?f.name:'Loose note'):'',()=>{LXV.note=n.id;renderHome();window.scrollTo(0,0)},n.pin?pinBtn(n):null,menu,()=>noteMove(n));
+  return g?sortable(row,n,g):row;
 }
 /* the pin is a switch: touching it takes it off */
 function pinBtn(n){const b=el('button','iconbtn pinb');b.type='button';b.innerHTML=LXI.pin;b.setAttribute('aria-label','Unpin '+n.title);b.title='Unpin';b.addEventListener('click',()=>pinNote(n,0));return b}
@@ -2131,24 +2227,25 @@ function renderLexicon(h){
   }
   const st=el('div','stack');st.style.gap='10px';st.style.paddingBottom='84px'; /* room so "+ New" never covers the last row */
   /* pinned: "this is where I am"; the latest pin leads */
-  const pins=LEX.notes.filter(n=>n.pin).sort((a,b)=>b.pin-a.pin);
-  if(pins.length){st.appendChild(el('h2','label','Pinned'));pins.forEach(n=>st.appendChild(lxNoteRow(n,true)))}
+  const pins=lxPins(),pg=sorter(pinPlace(),'y'),lg=sorter(notePlace(null),'y');
+  if(pins.length){st.appendChild(el('h2','label','Pinned'));pins.forEach(n=>st.appendChild(lxNoteRow(n,true,pg)))}
   const fs=LEX.folders.slice().sort((a,b)=>lxFolderAt(b)-lxFolderAt(a));
   if(fs.length){st.appendChild(el('h2','label','Folders'));fs.forEach(f=>
     {const open=()=>{LXV.folder=f.id;renderHome();window.scrollTo(0,0)},s=fOpen('fopen fcard',f,open,()=>lxFolderMenu(f),false),ns=lxNotesIn(f.id);
-    /* the three latest: a folder with eighty notes does not push the others away */
-    ns.slice(0,3).forEach(n=>s.appendChild(lxNoteRow(n,false)));
+    /* the first three, latest or as you arranged them: a folder with eighty notes does not push the others away */
+    const g=sorter(notePlace(f.id),'y');ns.slice(0,3).forEach(n=>s.appendChild(lxNoteRow(n,false,g)));
     if(!ns.length)s.appendChild(fNothing('note'));
     if(ns.length>3){const a=seeAll(open);a.classList.add('foall');s.appendChild(a)}
     st.appendChild(s)})}
   /* a pinned loose note shows once, up in Pinned (inside a folder it is always listed) */
   const loose=lxNotesIn(null).filter(n=>!n.pin);
-  if(loose.length){st.appendChild(el('h2','label','Loose notes'));loose.forEach(n=>st.appendChild(lxNoteRow(n,false)))}
+  if(loose.length){st.appendChild(el('h2','label','Loose notes'));loose.forEach(n=>st.appendChild(lxNoteRow(n,false,lg)))}
   h.appendChild(st);
 }
 function lxFolderMenu(f){
   lxAsk(f.name,[
     {label:'Name, color and icon',ic:LXI.look,run:()=>folderForm(f,'',LEX.folders.filter(x=>x!==f).map(x=>x.name),n=>{Object.assign(f,n);f.at=Date.now();saveLex();redrawHome()})},
+    ...latestItem(notePlace(f.id),e=>e.src==='note'&&e.o.folder===f.id),
     {label:'Archive',ic:LXI.archive,danger:true,run:()=>{
       /* like everything else: its notes go to Archived with their cards, and Undo brings the folder back */
       const es=lxNotesIn(f.id).map(n=>archiveSrc('note',n)),at=LEX.folders.indexOf(f);
@@ -2167,7 +2264,7 @@ function renderLexFolder(h){
   const fab=el('button','fab','+ Note');fab.type='button';fab.addEventListener('click',()=>lxNewNote(f.id));h.appendChild(fab);
   const st=el('div','stack');st.style.gap='10px';st.style.paddingBottom='84px';
   if(!list.length)st.appendChild(el('p','muted','No notes here yet. "+ Note" adds one.'));
-  list.forEach(n=>st.appendChild(lxNoteRow(n,false)));h.appendChild(st);
+  const g=sorter(notePlace(f.id),'y');list.forEach(n=>st.appendChild(lxNoteRow(n,false,g)));h.appendChild(st);
 }
 function renderLexNote(h){
   const n=lxNote(LXV.note),f=n.folder&&lxFolder(n.folder);
@@ -2185,21 +2282,21 @@ function renderLexNote(h){
   const box=el('div','lxnote');box.id='edBox';h.appendChild(box);
   edMount(n,box);
 }
-function lxNoteMenu(n){
+function lxNoteMenu(n,place){
   lxAsk(n.title,[
-    {label:'Move to…',sub:true,ic:LXI.move,run:()=>moveSheet(noteMove(n))},
+    {label:'Move to…',sub:true,ic:LXI.move,run:()=>moveSheet(noteMove(n))},...endItems(n,place),
     {label:n.pin?'Unpin':'Pin',ic:n.pin?LXI.unpin:LXI.pin2,run:()=>pinNote(n,n.pin?0:Date.now())},
     {label:'Rename',ic:LXI.edit,run:()=>lxName('Rename note',n.title,t=>{n.title=t;n.at=Date.now();saveLex();redrawHome()})},
     {label:'Archive',ic:LXI.archive,danger:true,run:()=>{const e=archiveSrc('note',n);LXV.note=null;redrawHome();srcToast([e])}}
   ]);
 }
 function lxMove(n,id){
-  const was=n.folder||null,at=n.at;if(was===id)return;n.folder=id;n.at=Date.now();saveLex();redrawHome();
+  const was=n.folder||null,at=n.at,back=snapPos([n]);if(was===id)return;n.folder=id;n.at=Date.now();arrive(n,lxNotesIn(id));saveLex();redrawHome();
   const f=id&&lxFolder(id);
-  toast('Moved to '+(f?f.name:'Lexicon'),'Undo',()=>{n.folder=was&&lxFolder(was)?was:null;n.at=at;saveLex();redrawHome()});
+  toast('Moved to '+(f?f.name:'Lexicon'),'Undo',()=>{n.folder=was&&lxFolder(was)?was:null;n.at=at;back();saveLex();redrawHome()});
 }
 function lxNewNote(folder){
-  lxName('New note','',title=>{const n={id:lxId('n'),title,folder,pin:0,at:Date.now()};LEX.notes.push(n);saveLex();LXV.note=n.id;renderHome();window.scrollTo(0,0)});
+  lxName('New note','',title=>{const n={id:lxId('n'),title,folder,pin:0,at:Date.now()};arrive(n,lxNotesIn(folder));LEX.notes.push(n);saveLex();LXV.note=n.id;renderHome();window.scrollTo(0,0)});
 }
 /* ---------- Edi: the editor inside a Lexicon note ----------
    ProseMirror lives in pm.js, loaded the first time a note opens (and kept by the service worker for
@@ -2524,7 +2621,7 @@ function saveReading(){
     docs.push(d);if(!typed)d.custom=custom;
   }
   d.sub=$('docSub').value.trim();
-  const col=$('docCol').value.trim().slice(0,40);if(col)d.col=col;else delete d.col;
+  const col=$('docCol').value.trim().slice(0,40),was=d.col||'';if(col)d.col=col;else delete d.col;if(col!==was||!editingId)arrive(d,docsIn(col||null));
   editingId=null;saveDocs();openDoc(d.id);
   /* Just saved: open with the bars, so the title, progress and the pencil are in sight. */
   if(settings.imm)setImm(false);
@@ -3965,7 +4062,7 @@ function createReading(raw,title){
     if(f.toLowerCase()===t.toLowerCase())raw=raw.split('\n').slice(1).join('\n').trim()||raw;
   }else{const a=autoTitle(raw);t=a.title;raw=a.text;custom=a.from!=='start'}
   const d={id:'d'+Date.now().toString(36),title:t.slice(0,90),raw,custom,bi:0,ms:0,nb:0,updatedAt:Date.now()};
-  if(homeCol)d.col=homeCol;
+  if(homeCol)d.col=homeCol;arrive(d,docsIn(d.col||null));
   docs.push(d);saveDocs();closeAdd(true);openDoc(d.id);if(settings.imm)setImm(false);
   return d;
 }
@@ -4138,7 +4235,7 @@ async function importEpub(f){
     if(!raw.trim()){addMsg('No text was found in that book.');return}
     if(raw.length>3e6){addMsg('That book is too long for LexiFlow for now.');return}
     const d={id:'d'+Date.now().toString(36),title:b.title.slice(0,90),raw,custom:true,bi:0,ms:0,nb:0,updatedAt:Date.now()};
-    if(homeCol)d.col=homeCol;
+    if(homeCol)d.col=homeCol;arrive(d,docsIn(d.col||null));
     docs.push(d);saveDocs();closeAdd(true);openDoc(d.id);if(settings.imm)setImm(false);
   }catch(e){addMsg(e.message||'That book could not be opened.')}
   finally{addBusy(false)}
