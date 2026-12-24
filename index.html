@@ -518,12 +518,17 @@ button.nbsrc{color:var(--accent);font-weight:600;display:flex;gap:4px;max-width:
 .edbar button svg{display:block}
 .edbar .caret{font-size:10px;margin-left:3px;opacity:.7}
 .edbar .sep{flex:none;width:1px;height:22px;background:var(--line);margin:0 2px}
-.edpop{position:fixed;z-index:31;bottom:58px;min-width:180px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:2px}
+/* the H family takes the bar's own place: the phone's Cut/Copy menu opens by the words and never covers it */
+.edpop{position:fixed;left:0;right:0;bottom:0;z-index:31;height:52px;display:flex;align-items:center;gap:5px;padding:0 8px;background:var(--card);border-top:1px solid var(--line)}
 .edpop[hidden]{display:none}
-.edpop button{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:44px;border:0;border-radius:10px;background:none;color:var(--text);padding:0 12px;text-align:left;font-family:var(--ui)}
-.edpop button[aria-checked="true"]{background:var(--bg)}
-.edpop button[aria-checked="true"]::after{content:'✓';color:var(--accent);font-size:15px;font-weight:700}
-.edpop .h1{font-size:21px;font-weight:700}.edpop .h2{font-size:17px;font-weight:700}.edpop .h3{font-size:15px;font-weight:700;color:var(--accent)}.edpop .p{font:16px var(--read)}
+.edpop button{flex:1 1 0;min-width:0;height:40px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);padding:0 4px;font-family:var(--ui)}
+.edpop button[data-k="back"]{flex:none;width:38px;padding:0}
+.edpop .h1{font-size:18px;font-weight:700}.edpop .h2{font-size:15px;font-weight:700}.edpop .h3{font-size:14px;font-weight:700;color:var(--accent)}.edpop .p{font-family:var(--read);font-size:15px}
+.edpop button[aria-checked="true"]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+/* what you select can be read */
+.lxnote.editing .ProseMirror ::selection{background:#2B66AE;color:#fff}
+/* reading a note, nothing is selectable: Chrome was picking a word on a tap and searching it */
+.lxnote:not(.editing) .ProseMirror,.lxnote:not(.editing) .ProseMirror *,.vtip,.vtip *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 /* asking for a name, the sheet fades in where it will stay: only the keyboard moves, so the two never race */
 #lxSheet.fade{transform:none;opacity:0;transition:opacity .16s ease}
 #lxSheet.fade.open{opacity:1}
@@ -900,6 +905,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 </div>
 <!-- the H family: each choice shows how it will look -->
 <div class="edpop" id="edPop" role="menu" aria-label="Headings" hidden>
+  <button type="button" role="menuitem" data-k="back" aria-label="Back to the bar"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
   <button type="button" role="menuitemradio" data-k="h1" class="h1">Title</button>
   <button type="button" role="menuitemradio" data-k="h2" class="h2">Subtitle</button>
   <button type="button" role="menuitemradio" data-k="h3" class="h3">Lesson</button>
@@ -960,7 +966,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.43.0';
+const VERSION='2.43.1';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -2382,6 +2388,7 @@ function edCmd(k){
 function edRun(k){
   if(!ED.view)return;
   if(k==='h'){$('edPop').hidden?edOpenH():edCloseH();return}
+  if(k==='back'){edCloseH();return}
   const c=edCmd(k);if(c)c(ED.view.state,ED.view.dispatch);
   edCloseH();ED.view.focus();
 }
@@ -2394,11 +2401,10 @@ function edPaint(){
     const c=edCmd(k);b.disabled=!(c&&c(s));
     if(k==='bold'){const m=S.marks.strong,{from,to,empty,$from}=s.selection;b.setAttribute('aria-pressed',String(empty?!!m.isInSet(s.storedMarks||$from.marks()):s.doc.rangeHasMark(from,to,m)))}
   });
-  document.querySelectorAll('#edPop button').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.k===cur)));
+  document.querySelectorAll('#edPop [role=menuitemradio]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.k===cur)));
 }
 function edOpenH(){
-  const b=document.querySelector('#edBar [data-k=h]'),r=b.getBoundingClientRect(),pop=$('edPop');
-  pop.hidden=false;const w=pop.offsetWidth;pop.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+'px';
+  const b=document.querySelector('#edBar [data-k=h]');$('edPop').hidden=false;
   b.setAttribute('aria-expanded','true');edPaint();
 }
 function edCloseH(){const p=$('edPop');if(!p)return;p.hidden=true;const b=document.querySelector('#edBar [data-k=h]');if(b)b.setAttribute('aria-expanded','false')}
