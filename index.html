@@ -972,7 +972,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.43.2';
+const VERSION='2.43.3';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -1616,7 +1616,7 @@ function renderCollection(h){
 }
 
 function renderHome(){
-  edUnmount();
+  edUnmount();if(homeTab()!=='notebook')NBW=null;
   const h=$('home');h.textContent='';h.classList.toggle('lxv',homeTab()==='lexicon');
   if(!hasKey()){
     const c=el('div','card col');
@@ -1855,6 +1855,9 @@ function ctxLine(k,s){
    that says in words what it shows ("All sources ▾", "Lexicon ▾"). The count sits above the cards, not in the tabs.
    Both choices remember where you left them. */
 let NBA=false;
+/* one word's cards, only while you are there: {k, nbType, nbOrigin}. Leaving for Library or Lexicon ends it,
+   and the filters you chose are waiting as you left them. */
+let NBW=null;
 /* "Archived ›": at the end of the Notebook, quiet, always in the same place */
 function archLink(h){const b=el('button','linkbtn nbarch','Archived ›');b.type='button';b.addEventListener('click',()=>{NBA=true;ARCHALL.clear();renderHome();window.scrollTo(0,0)});h.appendChild(b)}
 /* a few of its words, in their colours: enough to recognise it, the same with three cards or three thousand */
@@ -1940,22 +1943,24 @@ function renderNotebook(h){
     h.appendChild(el('p','muted','Hold a word while you read, or drag across a phrase, and save what it means to you. It lands here.'));
     archLink(h);return;
   }
-  const org=['all','library','lexicon'].includes(settings.nbOrigin)?settings.nbOrigin:'all';
-  const typ=['all','words','phrases'].includes(settings.nbType)?settings.nbType:'all';
+  if(NBW&&!vocab[NBW.k])NBW=null;
+  const fil=NBW||settings,keep=()=>{if(!NBW)saveSettings()};
+  const org=['all','library','lexicon'].includes(fil.nbOrigin)?fil.nbOrigin:'all';
+  const typ=['all','words','phrases'].includes(fil.nbType)?fil.nbType:'all';
   const ORG={all:'All sources',library:'Library',lexicon:'Lexicon'};
   const ch=el('div','chips nbfil');ch.setAttribute('role','group');ch.setAttribute('aria-label','Filter cards');
   [['all','All'],['words','Words'],['phrases','Phrases']].forEach(([k,l])=>{const b=el('button','chip',l);b.type='button';b.setAttribute('aria-pressed',String(typ===k));
-    b.addEventListener('click',()=>{if(settings.nbType===k||(k==='all'&&typ==='all'))return;settings.nbType=k;saveSettings();renderHome()});ch.appendChild(b)});
+    b.addEventListener('click',()=>{if(typ===k)return;fil.nbType=k;keep();renderHome()});ch.appendChild(b)});
   ch.appendChild(el('span','nbgap'));
   const src=el('button','chip nbsrcpick');src.type='button';src.setAttribute('aria-haspopup','dialog');
   src.append(document.createTextNode(ORG[org]+' '),el('span','nbcaret','▾'));
-  src.addEventListener('click',()=>lxAsk('Show cards from',Object.keys(ORG).map(k=>({label:ORG[k],cur:org===k,run:()=>{if(org===k)return;settings.nbOrigin=k;saveSettings();renderHome()}}))));
+  src.addEventListener('click',()=>lxAsk('Show cards from',Object.keys(ORG).map(k=>({label:ORG[k],cur:org===k,run:()=>{if(org===k)return;fil.nbOrigin=k;keep();renderHome()}}))));
   ch.appendChild(src);
   /* one word at a time: the chip says which, and ✕ shows them all again */
-  const wk=settings.nbWord&&vocab[settings.nbWord]?settings.nbWord:null;
+  const wk=NBW?NBW.k:null;
   if(wk){const w=el('button','chip nbword');w.type='button';w.setAttribute('aria-pressed','true');w.setAttribute('aria-label','Show all words');
     w.append(document.createTextNode(vocab[wk].t+' '),el('span','nbx','✕'));
-    w.addEventListener('click',()=>{settings.nbWord=null;saveSettings();renderHome()});
+    w.addEventListener('click',()=>{NBW=null;renderHome()});
     const wr=el('div','nbwordrow');wr.appendChild(w);h.appendChild(wr)}
   h.appendChild(ch);
   const shown=items.filter(x=>!wk||x.k===wk).filter(x=>org==='all'||nbOrigin(x.u)===org).filter(x=>typ==='all'||(typ==='phrases')===isPhrase(x.k));
@@ -1980,7 +1985,7 @@ function useLive(k,u){
    All sources and All types, so none hides; the card of the sentence you came from glows for a moment. */
 function openWord(k,useId){
   if(!vUses(k).length)return;
-  settings.homeTab='notebook';settings.nbWord=k;settings.nbOrigin='all';settings.nbType='all';NBA=false;
+  settings.homeTab='notebook';NBW={k,nbType:'all',nbOrigin:'all'};NBA=false;
   saveSettings();LXV.folder=undefined;LXV.note=null;
   if(view!=='home')show('home');renderHome();window.scrollTo(0,0);
   const c=useId&&document.querySelector('#home .nbcard[data-use="'+useId+'"]');
