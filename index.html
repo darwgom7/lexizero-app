@@ -809,11 +809,11 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
     </div>
 
     <div class="stack">
-      <h2 class="label">Move your library</h2>
-      <p class="muted small">Readings live on each device. Export a file here and import it on your other device.</p>
+      <h2 class="label">Keep everything safe</h2>
+      <p class="muted small">Everything you have lives only on this device. A backup is one file with your readings, notes, cards, folders and archived things. Keys and saved audio stay out of it.</p>
       <div class="acts">
-        <button class="ghost" id="exportBtn" type="button">Export library</button>
-        <button class="ghost" id="importBtn" type="button">Import library</button>
+        <button class="ghost" id="exportBtn" type="button">Back up everything</button>
+        <button class="ghost" id="importBtn" type="button">Restore a backup</button>
         <input id="importFile" type="file" accept="application/json,.json" hidden>
       </div>
       <p class="msg" id="libMsg" role="status"></p>
@@ -977,7 +977,7 @@ div.field{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:
 <script>
 (function(){
 'use strict';
-const VERSION='2.44.0';
+const VERSION='2.44.1';
 
 /* ================= pure logic (also loaded by the tests in Node) ================= */
 const ABBR=/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No)|e\.g|i\.e)\.["”’')\]]*\s*$/;
@@ -3367,31 +3367,76 @@ $('clearAudio').addEventListener('click',async()=>{
   delete b.dataset.sure;b.textContent='Delete saved audio';
   await idbClear().catch(()=>{});refreshUsage();
 });
+/* ---------- backup (2.44.1): one file with all that is yours ----------
+   Keys (voice, translator, photos) never go in it. Saved audio neither: it is heavy and can be made again. */
+const BACKUP_V=2;
+function backupData(){
+  return{app:'lexiflow',version:BACKUP_V,appVersion:VERSION,exportedAt:new Date().toISOString(),docs,folders:LIBF,
+    lexicon:{folders:LEX.folders,notes:LEX.notes},vocab,archive:ARCH.filter(e=>!e.gone),settings};
+}
+/* Puts back what is missing and never deletes. The same thing on both sides: the newest stays.
+   What this device has archived stays archived. */
+function restoreBackup(b){
+  const isObj=x=>!!x&&typeof x==='object'&&!Array.isArray(x),arr=x=>Array.isArray(x)?x.filter(isObj):[];
+  if(Array.isArray(b))b={docs:b};
+  if(!isObj(b)||!Array.isArray(b.docs))throw new Error('bad');
+  const lx=isObj(b.lexicon)?b.lexicon:{};
+  const fresh=!docs.some(d=>!d.sample)&&!LEX.notes.length&&!LEX.folders.length&&!Object.keys(vocab).length&&!ARCH.length;
+  const away=new Set(ARCH.filter(e=>e.src).map(e=>e.o.id)),used=new Set();
+  ARCH.forEach(e=>e.src?e.cards.forEach(c=>used.add(c.u.id)):used.add(e.u.id));
+  /* folders first: one with the same name is the same folder */
+  const twin=(l,n)=>l.find(f=>plainName(f.name)===plainName(n)),named=f=>typeof f.name==='string'&&!!f.name.trim();
+  arr(b.folders).filter(named).forEach(f=>{if(!twin(LIBF,f.name))LIBF.push({name:f.name,c:f.c,i:f.i,at:f.at||0})});
+  const map={};
+  arr(lx.folders).filter(f=>f.id&&named(f)).forEach(f=>{const t=lxFolder(f.id)||twin(LEX.folders,f.name);if(t)map[f.id]=t.id;else{LEX.folders.push(f);map[f.id]=f.id}});
+  arr(b.docs).filter(d=>d.id&&typeof d.raw==='string'&&!away.has(d.id)).forEach(d=>{
+    if(d.col){const t=twin(LIBF,d.col);if(t)d.col=t.name}
+    const cur=findDoc(d.id);if(!cur)docs.push(d);else if((d.updatedAt||0)>(cur.updatedAt||0))Object.assign(cur,d);
+  });
+  arr(lx.notes).filter(n=>n.id&&typeof n.md==='string'&&!away.has(n.id)).forEach(n=>{
+    n.title=String(n.title||'');n.folder=n.folder&&map[n.folder]||null;
+    const cur=lxNote(n.id);if(!cur)LEX.notes.push(n);else if((n.at||0)>(cur.at||0))Object.assign(cur,n);
+  });
+  const good=u=>isObj(u)&&!!u.id;
+  if(isObj(b.vocab))Object.keys(b.vocab).forEach(k=>{
+    const w=b.vocab[k];if(!isObj(w))return;
+    arr(w.uses).filter(u=>good(u)&&!used.has(u.id)).forEach(u=>{
+      const v=vocab[k],cur=v&&v.uses.find(x=>x.id===u.id);
+      if(cur){if((u.at||0)>(cur.at||0))Object.assign(cur,u);return}
+      if(v&&u.src&&v.uses.some(x=>x.src&&x.src.id===u.src.id&&(x.s===u.s||sameSent(x.s,u.s))))return;
+      (v||(vocab[k]={t:w.t||k,at:w.at||u.at||Date.now(),uses:[]})).uses.push(u);
+    });
+  });
+  const live=new Set();Object.keys(vocab).forEach(k=>vUses(k).forEach(u=>live.add(u.id)));
+  arr(b.archive).forEach(e=>{
+    if(e.src){
+      if(!isObj(e.o)||!e.o.id||away.has(e.o.id)||(e.src==='doc'?findDoc(e.o.id):lxNote(e.o.id)))return;
+      e.cards=arr(e.cards).filter(c=>c.k&&good(c.u)&&!live.has(c.u.id)&&!used.has(c.u.id));if(e.src==='note'&&map[e.o.folder])e.o.folder=map[e.o.folder];ARCH.push(e);
+    }else if(e.k&&good(e.u)&&!live.has(e.u.id)&&!used.has(e.u.id))ARCH.push(e);
+  });
+  ARCH.sort((x,y)=>(x.at||0)-(y.at||0));
+  /* a new device also takes your settings; one already in use keeps its own */
+  if(fresh&&isObj(b.settings)){docs=docs.filter(d=>!d.sample||arr(b.docs).some(x=>x.id===d.id));Object.assign(settings,b.settings);saveSettings();applyTheme()}
+  saveLibf();saveLex();saveDocs();saveArch();save('lexiflow.vocab',vocab);vocabRefresh();
+  /* saving is silent when the browser has no room left: look, instead of promising */
+  return[['docs',docs],['lexicon',LEX],['vocab',vocab],['archive',ARCH]].every(([k,v])=>{try{return localStorage.getItem('lexiflow.'+k)===JSON.stringify(v)}catch(e){return false}});
+}
+const libMsg=(t,k)=>{const m=$('libMsg');m.textContent=t;m.className='msg'+(k?' '+k:'')};
 $('exportBtn').addEventListener('click',()=>{
-  const data=JSON.stringify({app:'lexiflow',version:1,exportedAt:new Date().toISOString(),docs,folders:LIBF},null,2);
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
-  a.download='lexiflow-library.json';document.body.appendChild(a);a.click();a.remove();
-  $('libMsg').textContent='Exported '+docs.length+' reading'+(docs.length===1?'':'s')+'.';$('libMsg').className='msg ok';
+  const d=new Date(),two=n=>String(n).padStart(2,'0'),a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(backupData())],{type:'application/json'}));
+  a.href=url;a.download='lexiflow-backup-'+d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate())+'.json';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  libMsg('Your backup is in Downloads. Keep a copy somewhere else too, like Drive.','ok');
 });
 $('importBtn').addEventListener('click',()=>$('importFile').click());
 $('importFile').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
-  const m=$('libMsg');
+  let b;try{b=JSON.parse(await f.text())}catch(err){libMsg('That file is not a LexiFlow backup.','bad');return}
+  if(b&&b.version>BACKUP_V){libMsg('This backup comes from a newer LexiFlow. Update the app first.','bad');return}
   try{
-    const data=JSON.parse(await f.text());
-    const list=Array.isArray(data)?data:data.docs;
-    if(!Array.isArray(list))throw new Error('bad');
-    let added=0,updated=0;
-    list.forEach(x=>{
-      if(!x||typeof x.raw!=='string'||!x.id)return;
-      const cur=findDoc(x.id);
-      if(!cur){docs.push(x);added++}
-      else if((x.updatedAt||0)>(cur.updatedAt||0)){Object.assign(cur,x);updated++}
-    });
-    if(Array.isArray(data.folders)){data.folders.forEach(f=>{if(f&&typeof f.name==='string'&&f.name&&!LIBF.some(x=>x.name===f.name))LIBF.push({name:f.name,c:f.c,i:f.i,at:f.at||0})});saveLibf()}
-    saveDocs();
-    m.textContent='Imported: '+added+' new, '+updated+' updated.';m.className='msg ok';
-  }catch(err){m.textContent='That file is not a LexiFlow library.';m.className='msg bad'}
+    if(!restoreBackup(b)){libMsg('This device has no room for everything in the backup. Keep the file.','bad');return}
+    libMsg('Everything in the backup is here now.','ok');
+  }catch(err){libMsg('That file is not a LexiFlow backup.','bad')}
 });
 
 /* ---------- floating ball: the remote control when the bars are hidden ---------- */
